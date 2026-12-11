@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>What'sNow - Social Shopping</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+
+<body>
+
+    <!-- NAVIGATION -->
+    <header class="navbar">
+
+        <div class="logo">What's<span>Now</span></div>
+
+        <div class="search-box">
+            <input
+                type="text"
+                id="searchInput"
+                placeholder="Search products, brands and sellers..."
+                onkeydown="if(event.key === 'Enter') searchProducts()"
+            >
+            <button onclick="searchProducts()">Search</button>
+        </div>
+
+        <nav>
+            <a href="/">Home</a>
+            <a href="#live">Live</a>
+            <a href="#videos">Videos</a>
+            <a href="#products">Shop</a>
+            <a href="/auctions.html">🔨 Auctions</a>
+            <a href="/login.html" class="login-btn">Login</a>
+        </nav>
+
+        <button class="cart-btn" onclick="showCart()">
+            🛒 Cart (<span id="cartCount">0</span>)
+        </button>
+
+    </header>
+
+
+    <!-- CATEGORIES -->
+    <section class="categories">
+
+        <button onclick="filterCategory('All')">All</button>
+        <button onclick="filterCategory('Electronics')">Electronics</button>
+        <button onclick="filterCategory('Fashion')">Fashion</button>
+        <button onclick="filterCategory('Beauty')">Beauty</button>
+        <button onclick="filterCategory('Home')">Home</button>
+        <button onclick="filterCategory('Collectibles')">Collectibles</button>
+        <button onclick="filterCategory('Sports')">Sports</button>
+
+    </section>
+
+
+    <!-- HERO -->
+    <section class="hero">
+
+        <div>
+            <span class="tag">DISCOVER • SHOP • CONNECT</span>
+
+            <h1>Shopping is better<br>when it's <span>LIVE.</span></h1>
+
+            <p>Discover amazing products, watch creators and shop in real time.</p>
+
+            <a href="#live" class="primary-btn">Explore Shopping</a>
+            <a href="/auctions.html" class="primary-btn">Explore Auctions 🔨</a>
+        </div>
+
+    </section>
+
+
+    <!-- LIVE SHOPPING -->
+    <section class="section" id="live">
+
+        <div class="section-heading">
+            <h2>🔴 Live Shopping</h2>
+            <p>Watch sellers showcase products in real time.</p>
+        </div>
+
+        <div class="live-grid">
+
+            <div class="live-card">
+                <div class="live-image">👟</div>
+                <span class="live-label">LIVE NOW</span>
+                <h3>Sneaker Collection</h3>
+                <p>2.4K viewers</p>
+                <button onclick="joinLive('Sneaker Collection')">Join Live</button>
+            </div>
+
+            <div class="live-card">
+                <div class="live-image">💄</div>
+                <span class="live-label">LIVE NOW</span>
+                <h3>Beauty Essentials</h3>
+                <p>1.8K viewers</p>
+                <button onclick="joinLive('Beauty Essentials')">Join Live</button>
+            </div>
+
+            <div class="live-card">
+                <div class="live-image">⌚</div>
+                <span class="live-label">LIVE NOW</span>
+                <h3>Luxury Watches</h3>
+                <p>950 viewers</p>
+                <button onclick="joinLive('Luxury Watches')">Join Live</button>
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- TIKTOK STYLE VIDEO SHOPPING -->
+    <section class="section" id="videos">
+
+        <div class="section-heading">
+            <h2>🎬 Discover Through Videos</h2>
+            <p>Watch creators. Discover products. Shop instantly.</p>
+        </div>
+
+        <div class="video-grid">
+
+            <!-- VIDEO 1 -->
+            <div class="video-card short-video-card">
+
+                <div class="short-video-screen video-one">
+
+                    <span class="video-tag">TRENDING</span>
+
+                    <div class="short-video-emoji">🎧</div>
+
+                    <div class="video-overlay">
+                        <h3>Wireless Headphones</h3>
+                        <p>Experience premium sound quality!</p>
+                        <strong>@techcreator</strong>
+                    </div>
+
+                    <button class="like-button"
+                        onclick="this.classList.toggle('liked'); this.innerText = this.classList.contains('liked') ? '♥ Liked' : '♡ Like'">
+                        ♡ Like
+                    </button>
+
+                </div>
+
+                <div class="video-product-info">
+                    <div>
+                        <h3>Wireless Headphones</h3>
+                        <p>₹2,499</p>
+                    </div>
+
+                    <button onclick="addToCart('Wireless Headphones', 2499)">
+                        Shop Now
+                    </button>
+                </div>
+
+            </div>
+
+
+            <!-- VIDEO 2 -->
+            <div class="video-card short-video-card">
+
+                <div class="short-video-screen video-two">
+
+                    <span class="video-tag">POPULAR</span>
+
+                    <div class="short-video-emoji">👟</div>
+
+                    <div class="video-overlay">
+                        <h3>Running Shoes</h3>
+                        <p>Comfort meets everyday style!</p>
+                        <strong>@fashiondaily</strong>
+                    </div>
+
+                    <button class="like-button"
+                        onclick="this.classList.toggle('liked'); this.innerText = this.classList.contains('liked') ? '♥ Liked' : '♡ Like'">
+                        ♡ Like
+                    </button>
+
+                </div>
+
+                <div class="video-product-info">
+                    <div>
+                        <h3>Running Shoes</h3>
+                        <p>₹2,999</p>
+                    </div>
+
+                    <button onclick="addToCart('Running Shoes', 2999)">
+                        Shop Now
+                    </button>
+                </div>
+
+            </div>
+
+
+            <!-- VIDEO 3 -->
+            <div class="video-card short-video-card">
+
+                <div class="short-video-screen video-three">
+
+                    <span class="video-tag">NEW ARRIVAL</span>
+
+                    <div class="short-video-emoji">📱</div>
+
+                    <div class="video-overlay">
+                        <h3>Latest Gadgets</h3>
+                        <p>Discover technology worth exploring!</p>
+                        <strong>@gadgetworld</strong>
+                    </div>
+
+                    <button class="like-button"
+                        onclick="this.classList.toggle('liked'); this.innerText = this.classList.contains('liked') ? '♥ Liked' : '♡ Like'">
+                        ♡ Like
+                    </button>
+
+                </div>
+
+                <div class="video-product-info">
+                    <div>
+                        <h3>Smartphone</h3>
+                        <p>₹19,999</p>
+                    </div>
+
+                    <button onclick="addToCart('Smartphone', 19999)">
+                        Shop Now
+                    </button>
+                </div>
+
+            </div>
+
+        </div>
+
+    </section>
+
+
+    <!-- TRENDING PRODUCTS -->
+    <section class="section" id="products">
+
+        <div class="section-heading">
+            <h2>🔥 Trending Products</h2>
+            <p>Popular products discovered by our community.</p>
+        </div>
+
+        <div class="product-grid" id="productGrid">
+            <p>Loading products...</p>
+        </div>
+
+    </section>
+
+
+    <!-- FOOTER -->
+    <footer>
+        <p>© 2026 What'sNow | Social Commerce Platform</p>
+    </footer>
+
+
+    <!-- LIVE SHOPPING ROOM -->
+    <div class="live-modal" id="liveModal">
+
+        <div class="live-room">
+
+            <button class="close-live" onclick="closeLive()">✕</button>
+
+            <div class="live-room-content">
+
+                <div class="live-video-area">
+
+                    <div class="live-video-placeholder">
+
+                        <span class="live-now-tag">🔴 LIVE</span>
+
+                        <h2 id="liveTitle">Sneaker Collection</h2>
+
+                        <p>Seller is showcasing products...</p>
+
+                        <div class="video-icon">📹</div>
+
+                    </div>
+
+                    <div class="live-info">
+
+                        <h3 id="sellerName">What'sNow Seller</h3>
+
+                        <p>
+                            👁️ <span id="viewerCount">2,400</span> viewers watching
+                        </p>
+
+                    </div>
+
+                    <div class="featured-product">
+
+                        <div>
+                            <h3>🔥 Featured Product</h3>
+                            <p id="liveProductName">Premium Sneakers</p>
+                            <strong id="liveProductPrice">₹2,999</strong>
+                        </div>
+
+                        <button onclick="addLiveProductToCart()">
+                            Add to Cart
+                        </button>
+
+                    </div>
+
+                    <div class="auction-box">
+
+                        <div>
+                            <h3>🔨 Live Auction</h3>
+                            <p>Current Bid: ₹<span id="currentBid">1500</span></p>
+                        </div>
+
+                        <button onclick="placeBid()">Bid + ₹100</button>
+
+                    </div>
+
+                </div>
+
+
+                <div class="live-chat">
+
+                    <h3>💬 Live Chat</h3>
+
+                    <div class="chat-messages" id="chatMessages">
+
+                        <p><strong>Priya:</strong> Amazing collection!</p>
+                        <p><strong>Rahul:</strong> Is this available?</p>
+                        <p><strong>Seller:</strong> Yes, available!</p>
+
+                    </div>
+
+                    <div class="chat-input">
+
+                        <input
+                            type="text"
+                            id="chatInput"
+                            placeholder="Write a message..."
+                            onkeydown="if(event.key === 'Enter') sendMessage()"
+                        >
+
+                        <button onclick="sendMessage()">Send</button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- JAVASCRIPT -->
+    <script src="/js/app.js"></script>
+
+</body>
+
+</html>

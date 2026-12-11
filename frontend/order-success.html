@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Order Successful | What'sNow</title>
+
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+
+<body>
+
+    <div class="success-container">
+
+        <div class="success-card">
+
+            <div class="success-icon">✓</div>
+
+            <h1>Order Placed Successfully!</h1>
+
+            <p>
+                Thank you for shopping with What'sNow.
+                Your order has been received.
+            </p>
+
+            <div class="order-information">
+
+                <h3>Order Details</h3>
+
+                <p>Order ID: <strong id="orderId">-</strong></p>
+
+                <p>Total Amount: <strong id="orderTotal">-</strong></p>
+
+                <p>Status: <strong id="orderStatus">-</strong></p>
+
+            </div>
+
+            <div class="success-buttons">
+
+                <a href="/index.html" class="success-btn">
+                    Continue Shopping
+                </a>
+
+                <a href="/my-orders.html" class="success-btn secondary-btn">
+                    View My Orders
+                </a>
+
+            </div>
+
+        </div>
+
+    </div>
+
+    <script>
+
+        const order = JSON.parse(
+            localStorage.getItem("lastOrder")
+        );
+
+        if (order) {
+
+            document.getElementById("orderId").textContent =
+                "#" + order.order_id;
+
+            document.getElementById("orderTotal").textContent =
+                "₹" + Number(order.total_amount).toFixed(2);
+
+            document.getElementById("orderStatus").textContent =
+                order.status;
+
+        }
+
+    </script>
+
+</body>
+
+</html>

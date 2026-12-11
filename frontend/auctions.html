@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Auctions - What'sNow</title>
+
+    <link rel="stylesheet" href="/css/style.css">
+
+    <style>
+        /* AUCTION PAGE */
+
+        .auction-page {
+            max-width: 1200px;
+            margin: 40px auto;
+            padding: 20px;
+            color: white;
+        }
+
+        .auction-heading {
+            margin-bottom: 30px;
+        }
+
+        .auction-heading h1 {
+            font-size: 32px;
+            margin-bottom: 10px;
+            color: white;
+        }
+
+        .auction-heading p {
+            color: #aaa;
+        }
+
+        .auction-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 24px;
+        }
+
+        .auction-card {
+            background: #1c1c25;
+            color: white;
+            border: 1px solid #333;
+            border-radius: 14px;
+            padding: 18px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+            transition: transform 0.2s;
+        }
+
+        .auction-card:hover {
+            transform: translateY(-5px);
+        }
+
+        .auction-image {
+            height: 180px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #30303d;
+            border-radius: 10px;
+            font-size: 65px;
+            overflow: hidden;
+        }
+
+        .auction-image img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .auction-status {
+            display: inline-block;
+            margin: 14px 0 8px;
+            padding: 5px 10px;
+            border-radius: 20px;
+            background: #174d2b;
+            color: #7cf0a1;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .auction-status.scheduled {
+            background: #493b16;
+            color: #ffd45c;
+        }
+
+        .auction-card h3 {
+            color: white;
+            margin: 8px 0;
+        }
+
+        .auction-card p {
+            color: #ccc;
+        }
+
+        .auction-price {
+            color: #ff8cbd;
+            margin: 15px 0;
+            line-height: 1.8;
+        }
+
+        .auction-card button,
+        .bid-button {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            background: #ff3b8d;
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .auction-card button:hover,
+        .bid-button:hover {
+            background: #e92778;
+        }
+
+        .auction-empty {
+            padding: 30px;
+            background: #1c1c25;
+            color: #ccc;
+            border: 1px solid #333;
+            border-radius: 10px;
+            text-align: center;
+        }
+
+        /* AUCTION MODAL */
+
+        .auction-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 1000;
+            background: rgba(0,0,0,0.85);
+            align-items: center;
+            justify-content: center;
+            padding: 15px;
+        }
+
+        .auction-modal-content {
+            background: #1c1c25;
+            color: #ffffff !important;
+            border: 1px solid #444;
+            width: 100%;
+            max-width: 500px;
+            max-height: 90vh;
+            overflow-y: auto;
+            padding: 25px;
+            border-radius: 14px;
+        }
+
+        /* FORCE AUCTION DETAILS TEXT VISIBILITY */
+
+        #auctionDetails,
+        #auctionDetails * {
+            color: #ffffff !important;
+            opacity: 1 !important;
+            visibility: visible !important;
+        }
+
+        #auctionDetails p {
+            color: #cccccc !important;
+            margin: 10px 0;
+            line-height: 1.6;
+        }
+
+        #auctionDetails strong {
+            color: #ff8cbd !important;
+        }
+
+        #auctionDetails h2,
+        #auctionDetails h3 {
+            color: #ffffff !important;
+            margin-bottom: 12px;
+        }
+
+        #auctionDetails span {
+            color: #ff8cbd !important;
+        }
+
+        /* BIDDING SECTION */
+
+        #bidSection {
+            display: none;
+            margin-top: 25px;
+            padding-top: 20px;
+            border-top: 1px solid #444;
+            color: white !important;
+        }
+
+        #bidSection h3,
+        #bidSection p {
+            color: white !important;
+        }
+
+        #bidAmount {
+            width: 100%;
+            padding: 12px;
+            margin: 12px 0;
+            background: #292932 !important;
+            color: white !important;
+            border: 1px solid #666 !important;
+            border-radius: 8px;
+            box-sizing: border-box;
+        }
+
+        #bidAmount::placeholder {
+            color: #aaaaaa !important;
+        }
+
+        .auction-modal-content input {
+            width: 100%;
+            padding: 12px;
+            margin: 12px 0;
+            background: #292932;
+            color: white;
+            border: 1px solid #444;
+            border-radius: 8px;
+            box-sizing: border-box;
+        }
+
+        .auction-modal-content input::placeholder {
+            color: #aaa;
+        }
+
+        .close-auction {
+            float: right;
+            border: none;
+            background: none;
+            color: white;
+            font-size: 24px;
+            cursor: pointer;
+            padding: 0 5px;
+        }
+
+        .close-auction:hover {
+            background: none;
+            color: #ff3b8d;
+        }
+
+        .auction-message {
+            margin-top: 12px;
+            font-weight: bold;
+        }
+
+        .refresh-btn {
+            margin-bottom: 20px;
+            padding: 10px 18px;
+            border: 1px solid #444;
+            border-radius: 8px;
+            background: #292932;
+            color: white;
+            cursor: pointer;
+        }
+
+        .refresh-btn:hover {
+            background: #ff3b8d;
+        }
+
+        /* MOBILE */
+
+        @media (max-width: 600px) {
+            .auction-page {
+                margin: 20px auto;
+                padding: 15px;
+            }
+
+            .auction-heading h1 {
+                font-size: 26px;
+            }
+
+            .auction-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+
+</head>
+
+<body>
+
+    <!-- NAVIGATION -->
+
+    <header class="navbar">
+
+        <div class="logo">What's<span>Now</span></div>
+
+        <nav>
+            <a href="/">Home</a>
+            <a href="/#live">Live</a>
+            <a href="/#videos">Videos</a>
+            <a href="/#products">Shop</a>
+            <a href="/auctions.html">🔨 Auctions</a>
+            <a href="/login.html" class="login-btn">Login</a>
+        </nav>
+
+    </header>
+
+
+    <!-- AUCTION LIST -->
+
+    <main class="auction-page">
+
+        <div class="auction-heading">
+            <h1>🔨 Discover Auctions</h1>
+            <p>Find products, compete with other buyers and win exciting deals.</p>
+        </div>
+
+        <button class="refresh-btn" onclick="loadAuctions()">
+            ↻ Refresh Auctions
+        </button>
+
+        <div class="auction-grid" id="auctionGrid">
+            <p>Loading auctions...</p>
+        </div>
+
+    </main>
+
+
+    <!-- AUCTION DETAILS MODAL -->
+
+    <div class="auction-modal" id="auctionModal">
+
+        <div class="auction-modal-content">
+
+            <button class="close-auction" onclick="closeAuction()">✕</button>
+
+            <div id="auctionDetails">
+                Loading...
+            </div>
+
+            <div id="bidSection" style="display:none;">
+
+                <h3>Place Your Bid</h3>
+
+                <input
+                    type="number"
+                    id="bidAmount"
+                    placeholder="Enter your bid amount"
+                    min="1"
+                >
+
+                <button class="bid-button" onclick="submitBid()">
+                    Place Bid
+                </button>
+
+                <p class="auction-message" id="bidMessage"></p>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <!-- JAVASCRIPT -->
+
+    <script src="/js/auctions.js"></script>
+
+</body>
+
+</html>

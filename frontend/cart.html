@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shopping Cart - What'sNow</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+    <header class="navbar">
+        <div class="logo">What's<span>Now</span></div>
+        <nav>
+            <a href="/">Home</a>
+            <a href="/#products">Shop</a>
+            <a href="/cart.html">Cart</a>
+        </nav>
+    </header>
+
+    <main class="cart-container">
+
+        <h1>My Shopping Cart 🛒</h1>
+
+        <div class="cart-layout">
+
+            <section class="cart-items-section">
+                <div id="cartItems">
+                    <p>Loading cart...</p>
+                </div>
+            </section>
+
+            <aside class="cart-summary">
+                <h2>Order Summary</h2>
+
+                <div class="summary-row">
+                    <span>Subtotal</span>
+                    <span id="cartSubtotal">₹0</span>
+                </div>
+
+                <div class="summary-row">
+                    <span>Delivery</span>
+                    <span>Free</span>
+                </div>
+
+                <hr>
+
+                <div class="summary-row total-row">
+                    <span>Total</span>
+                    <span id="cartTotal">₹0</span>
+                </div>
+
+                <button id="checkoutBtn" onclick="proceedToCheckout()">
+                    Proceed to Checkout
+                </button>
+
+                <a href="/#products" class="continue-shopping">
+                    Continue Shopping
+                </a>
+            </aside>
+
+        </div>
+
+    </main>
+
+    <script src="/js/cart.js"></script>
+
+</body>
+</html>

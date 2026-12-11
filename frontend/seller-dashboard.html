@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Seller Dashboard - What'sNow</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+
+<body>
+
+    <!-- NAVIGATION -->
+    <header class="navbar">
+        <div class="logo">What's<span>Now</span></div>
+
+        <nav>
+            <a href="/">Visit Store</a>
+            <button class="login-btn" onclick="logout()">Logout</button>
+        </nav>
+    </header>
+
+
+    <!-- DASHBOARD -->
+    <main class="seller-dashboard">
+
+        <section class="seller-welcome">
+            <div>
+                <h1>Seller Dashboard</h1>
+                <p>Manage your products, auctions and store.</p>
+            </div>
+        </section>
+
+
+        <!-- SELLER DETAILS -->
+        <section class="seller-profile">
+            <h2>Welcome, <span id="sellerName">Seller</span>!</h2>
+            <p id="sellerEmail"></p>
+        </section>
+
+
+        <!-- STATISTICS -->
+        <section class="seller-stats">
+
+            <div class="stat-card">
+                <h3>Total Products</h3>
+                <p id="totalProducts">0</p>
+            </div>
+
+            <div class="stat-card">
+                <h3>Total Auctions</h3>
+                <p id="totalAuctions">0</p>
+            </div>
+
+            <div class="stat-card">
+                <h3>Store Status</h3>
+                <p>Active</p>
+            </div>
+
+        </section>
+
+
+        <!-- ADD PRODUCT -->
+        <section class="seller-section">
+
+            <h2>Add New Product</h2>
+
+            <form id="productForm">
+
+                <input
+                    type="text"
+                    id="productName"
+                    placeholder="Product Name"
+                    required
+                >
+
+                <input
+                    type="number"
+                    id="productPrice"
+                    placeholder="Price"
+                    min="0.01"
+                    step="0.01"
+                    required
+                >
+
+                <select id="productCategory" required>
+                    <option value="">Select Category</option>
+                    <option value="Electronics">Electronics</option>
+                    <option value="Fashion">Fashion</option>
+                    <option value="Beauty">Beauty</option>
+                    <option value="Home">Home</option>
+                    <option value="Collectibles">Collectibles</option>
+                    <option value="Sports">Sports</option>
+                </select>
+
+                <textarea
+                    id="productDescription"
+                    placeholder="Product Description"
+                ></textarea>
+
+                <input
+                    type="text"
+                    id="productImage"
+                    placeholder="Product Image URL or Emoji (e.g. 🎧)"
+                >
+
+                <input
+                    type="number"
+                    id="productStock"
+                    placeholder="Available Stock"
+                    min="0"
+                    value="10"
+                    required
+                >
+
+                <button type="submit">Add Product</button>
+
+                <p id="productMessage"></p>
+
+            </form>
+
+        </section>
+
+
+        <!-- MY PRODUCTS -->
+        <section class="seller-section">
+
+            <h2>My Products</h2>
+
+            <div id="sellerProductList">
+                Loading products...
+            </div>
+
+        </section>
+
+
+        <!-- CREATE AUCTION -->
+        <section class="seller-section">
+
+            <h2>🔨 Create New Auction</h2>
+
+            <form id="auctionForm">
+
+                <label for="auctionProduct">
+                    Select Product
+                </label>
+
+                <select id="auctionProduct" required>
+                    <option value="">Select one of your products</option>
+                </select>
+
+
+                <label for="auctionStartingPrice">
+                    Starting Bid Price (₹)
+                </label>
+
+                <input
+                    type="number"
+                    id="auctionStartingPrice"
+                    placeholder="Enter starting price"
+                    min="0.01"
+                    step="0.01"
+                    required
+                >
+
+
+                <label for="auctionStartTime">
+                    Auction Start Time
+                </label>
+
+                <input
+                    type="datetime-local"
+                    id="auctionStartTime"
+                    required
+                >
+
+
+                <label for="auctionEndTime">
+                    Auction End Time
+                </label>
+
+                <input
+                    type="datetime-local"
+                    id="auctionEndTime"
+                    required
+                >
+
+
+                <button type="submit">
+                    Create Auction
+                </button>
+
+                <p id="auctionMessage"></p>
+
+            </form>
+
+        </section>
+
+
+        <!-- MY AUCTIONS -->
+        <section class="seller-section">
+
+            <h2>📢 My Auctions</h2>
+
+            <div id="sellerAuctionList">
+                Loading auctions...
+            </div>
+
+        </section>
+
+    </main>
+
+
+    <script src="/js/seller.js"></script>
+
+</body>
+
+</html>

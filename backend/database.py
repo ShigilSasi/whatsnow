@@ -1,19 +1,65 @@
-import sqlite3
+import os
 from pathlib import Path
 
+import psycopg
+from psycopg import sql
+from dotenv import load_dotenv
 
-DB_PATH = Path(__file__).resolve().parent / "whatsnow.db"
+
+# =================================
+# ENVIRONMENT
+# =================================
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+load_dotenv(BASE_DIR / ".env")
+
+DATABASE_URL = os.getenv("DATABASE_URL")
 
 
+# =================================
+# SQLITE-COMPATIBLE ROW ACCESS
+# =================================
+
+class HybridRow(dict):
+    """
+    Supports both row["name"] and row[0],
+    similar to sqlite3.Row.
+    """
+
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return list(self.values())[key]
+
+        return super().__getitem__(key)
+
+
+
+def hybrid_row(cursor):
+    if cursor.description is None:
+        return lambda values: values
+
+    columns = [column.name for column in cursor.description]
+
+    def make_row(values):
+        return HybridRow(zip(columns, values))
+
+    return make_row
 # =================================
 # DATABASE CONNECTION
 # =================================
 
 def get_connection():
 
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
+    if not DATABASE_URL:
+        raise RuntimeError(
+            "DATABASE_URL is missing from the .env file"
+        )
+
+    conn = psycopg.connect(
+        DATABASE_URL,
+        row_factory=hybrid_row
+    )
 
     return conn
 
@@ -25,250 +71,104 @@ def get_connection():
 def initialize_database():
 
     conn = get_connection()
-    cursor = conn.cursor()
 
     try:
 
-        # --------------------------------
-        # USERS TABLE
-        # --------------------------------
+        with conn.cursor() as cursor:
 
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                email TEXT NOT NULL UNIQUE,
-                password_hash TEXT NOT NULL,
-                role TEXT NOT NULL CHECK(role IN ('buyer', 'seller')),
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
+            # Verify existing PostgreSQL tables
 
-        # --------------------------------
-        # PRODUCTS TABLE
-        # --------------------------------
-
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS products (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                price REAL NOT NULL,
-                category TEXT NOT NULL,
-                description TEXT,
-                image TEXT,
-                stock INTEGER DEFAULT 10,
-                seller_id INTEGER,
-                FOREIGN KEY (seller_id) REFERENCES users(id)
-            )
-        """)
-
-        # --------------------------------
-        # PRODUCT MIGRATION
-        # --------------------------------
-
-        cursor.execute("PRAGMA table_info(products)")
-
-        product_columns = [
-            column["name"]
-            for column in cursor.fetchall()
-        ]
-
-        if "seller_id" not in product_columns:
-
-            cursor.execute("""
-                ALTER TABLE products
-                ADD COLUMN seller_id INTEGER REFERENCES users(id)
-            """)
-
-        # --------------------------------
-        # ORDERS TABLE
-        # --------------------------------
-
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS orders (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                customer_name TEXT,
-                total_amount REAL NOT NULL,
-                status TEXT DEFAULT 'Pending',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        """)
-
-        # --------------------------------
-        # ORDER ITEMS TABLE
-        # --------------------------------
-
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS order_items (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                order_id INTEGER,
-                product_id INTEGER,
-                quantity INTEGER,
-                price REAL,
-                FOREIGN KEY (order_id) REFERENCES orders(id),
-                FOREIGN KEY (product_id) REFERENCES products(id)
-            )
-        """)
-
-        # --------------------------------
-        # ORDER TABLE MIGRATIONS
-        # --------------------------------
-
-        cursor.execute("PRAGMA table_info(orders)")
-
-        order_columns = [
-            column["name"]
-            for column in cursor.fetchall()
-        ]
-
-        if "buyer_id" not in order_columns:
-            cursor.execute("""
-                ALTER TABLE orders
-                ADD COLUMN buyer_id INTEGER REFERENCES users(id)
-            """)
-
-        if "phone" not in order_columns:
-            cursor.execute("""
-                ALTER TABLE orders
-                ADD COLUMN phone TEXT
-            """)
-
-        if "address" not in order_columns:
-            cursor.execute("""
-                ALTER TABLE orders
-                ADD COLUMN address TEXT
-            """)
-
-        if "city" not in order_columns:
-            cursor.execute("""
-                ALTER TABLE orders
-                ADD COLUMN city TEXT
-            """)
-
-        if "pincode" not in order_columns:
-            cursor.execute("""
-                ALTER TABLE orders
-                ADD COLUMN pincode TEXT
-            """)
-
-        # --------------------------------
-        # AUCTIONS TABLE
-        # --------------------------------
-
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS auctions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                product_id INTEGER NOT NULL,
-                seller_id INTEGER NOT NULL,
-                starting_price REAL NOT NULL,
-                current_bid REAL NOT NULL,
-                starts_at TEXT NOT NULL,
-                ends_at TEXT NOT NULL,
-                status TEXT DEFAULT 'Active',
-                winner_id INTEGER,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-
-                FOREIGN KEY (product_id)
-                    REFERENCES products(id),
-
-                FOREIGN KEY (seller_id)
-                    REFERENCES users(id),
-
-                FOREIGN KEY (winner_id)
-                    REFERENCES users(id)
-            )
-        """)
-
-        # --------------------------------
-        # BIDS TABLE
-        # --------------------------------
-
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS bids (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                auction_id INTEGER NOT NULL,
-                bidder_id INTEGER NOT NULL,
-                amount REAL NOT NULL,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-
-                FOREIGN KEY (auction_id)
-                    REFERENCES auctions(id) ON DELETE CASCADE,
-
-                FOREIGN KEY (bidder_id)
-                    REFERENCES users(id)
-            )
-        """)
-
-        # --------------------------------
-        # AUCTION INDEXES
-        # --------------------------------
-
-        cursor.execute("""
-            CREATE INDEX IF NOT EXISTS idx_auctions_status
-            ON auctions(status)
-        """)
-
-        cursor.execute("""
-            CREATE INDEX IF NOT EXISTS idx_bids_auction
-            ON bids(auction_id)
-        """)
-
-        # --------------------------------
-        # INSERT SAMPLE PRODUCTS
-        # --------------------------------
-
-        cursor.execute("SELECT COUNT(*) FROM products")
-
-        count = cursor.fetchone()[0]
-
-        if count == 0:
-
-            products = [
-                (
-                    "Wireless Headphones",
-                    2499,
-                    "Electronics",
-                    "Premium wireless headphones",
-                    "🎧",
-                    20
-                ),
-                (
-                    "Smart Watch",
-                    3999,
-                    "Electronics",
-                    "Smart watch with fitness tracking",
-                    "⌚",
-                    15
-                ),
-                (
-                    "Running Shoes",
-                    2999,
-                    "Fashion",
-                    "Comfortable running shoes",
-                    "👟",
-                    25
-                ),
-                (
-                    "Smartphone",
-                    19999,
-                    "Electronics",
-                    "Latest smartphone",
-                    "📱",
-                    10
-                )
+            required_tables = [
+                "users",
+                "products",
+                "orders",
+                "order_items",
+                "auctions",
+                "bids"
             ]
 
-            cursor.executemany("""
-                INSERT INTO products
-                (name, price, category, description, image, stock)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """, products)
+            for table in required_tables:
+
+                cursor.execute(
+                    "SELECT to_regclass(%s)",
+                    (f"public.{table}",)
+                )
+
+                if cursor.fetchone()[0] is None:
+                    raise RuntimeError(
+                        f"Required table is missing: {table}"
+                    )
+
+            # Auction indexes
+
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_auctions_status
+                ON public.auctions(status)
+            """)
+
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_bids_auction
+                ON public.bids(auction_id)
+            """)
+
+            # Insert sample products if the table is empty
+
+            cursor.execute("""
+                SELECT COUNT(*) FROM public.products
+            """)
+
+            count = cursor.fetchone()[0]
+
+            if count == 0:
+
+                products = [
+                    (
+                        "Wireless Headphones",
+                        2499,
+                        "Electronics",
+                        "Premium wireless headphones",
+                        "🎧",
+                        20
+                    ),
+                    (
+                        "Smart Watch",
+                        3999,
+                        "Electronics",
+                        "Smart watch with fitness tracking",
+                        "⌚",
+                        15
+                    ),
+                    (
+                        "Running Shoes",
+                        2999,
+                        "Fashion",
+                        "Comfortable running shoes",
+                        "👟",
+                        25
+                    ),
+                    (
+                        "Smartphone",
+                        19999,
+                        "Electronics",
+                        "Latest smartphone",
+                        "📱",
+                        10
+                    )
+                ]
+
+                cursor.executemany("""
+                    INSERT INTO public.products
+                    (name, price, category, description, image, stock)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                """, products)
 
         conn.commit()
 
     except Exception:
+
         conn.rollback()
         raise
 
     finally:
+
         conn.close()

@@ -4,3 +4,4 @@ pwdlib[argon2]
 email-validator
 PyJWT
 python-dotenv
+psycopg[binary]

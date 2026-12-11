@@ -8,3 +8,7 @@ backend/whatsnow.db
 *.db-wal
 .DS_Store
 *.db
+
+# Local migration and backup files
+backend/*backup*.py
+backend/migrate_sqlite_to_neon.py

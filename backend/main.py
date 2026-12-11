@@ -116,7 +116,7 @@ def get_current_user(
             """
             SELECT id, name, email, role
             FROM users
-            WHERE id = ?
+            WHERE id = %s
             """,
             (user_id,)
         )
@@ -289,7 +289,7 @@ def register_user(user: UserRegister):
 
     try:
         cursor.execute(
-            "SELECT id FROM users WHERE email = ?",
+            "SELECT id FROM users WHERE email = %s",
             (user.email.lower(),)
         )
 
@@ -305,7 +305,7 @@ def register_user(user: UserRegister):
             """
             INSERT INTO users
             (name, email, password_hash, role)
-            VALUES (?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s)
             """,
             (
                 user.name.strip(),
@@ -338,7 +338,7 @@ def login_user(user: UserLogin):
 
     try:
         cursor.execute(
-            "SELECT * FROM users WHERE email = ?",
+            "SELECT * FROM users WHERE email = %s",
             (user.email.lower(),)
         )
 
@@ -408,11 +408,11 @@ def get_products(category: str = None, search: str = None):
         params = []
 
         if category and category.lower() != "all":
-            query += " AND LOWER(category) = LOWER(?)"
+            query += " AND LOWER(category) = LOWER(%s)"
             params.append(category)
 
         if search:
-            query += " AND LOWER(name) LIKE LOWER(?)"
+            query += " AND LOWER(name) LIKE LOWER(%s)"
             params.append(f"%{search}%")
 
         cursor.execute(query, params)
@@ -439,7 +439,7 @@ def get_product(product_id: int):
 
     try:
         cursor.execute(
-            "SELECT * FROM products WHERE id = ?",
+            "SELECT * FROM products WHERE id = %s",
             (product_id,)
         )
 
@@ -474,7 +474,7 @@ def get_seller_products(
             """
             SELECT *
             FROM products
-            WHERE seller_id = ?
+            WHERE seller_id = %s
             ORDER BY id DESC
             """,
             (current_seller["id"],)
@@ -532,7 +532,8 @@ def add_seller_product(
             """
             INSERT INTO products
             (name, price, category, description, image, stock, seller_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
             """,
             (
                 product.name.strip(),
@@ -549,7 +550,7 @@ def add_seller_product(
 
         return {
             "message": "Product added successfully",
-            "product_id": cursor.lastrowid
+            "product_id": cursor.fetchone()["id"]
         }
 
     finally:
@@ -594,13 +595,13 @@ def update_seller_product(
         cursor.execute(
             """
             UPDATE products
-            SET name = ?,
-                price = ?,
-                category = ?,
-                description = ?,
-                image = ?,
-                stock = ?
-            WHERE id = ? AND seller_id = ?
+            SET name = %s,
+                price = %s,
+                category = %s,
+                description = %s,
+                image = %s,
+                stock = %s
+            WHERE id = %s AND seller_id = %s
             """,
             (
                 product.name.strip(),
@@ -643,7 +644,7 @@ def delete_seller_product(
         cursor.execute(
             """
             DELETE FROM products
-            WHERE id = ? AND seller_id = ?
+            WHERE id = %s AND seller_id = %s
             """,
             (product_id, current_seller["id"])
         )
@@ -696,7 +697,6 @@ def place_order(
     cursor = conn.cursor()
 
     try:
-        cursor.execute("BEGIN IMMEDIATE")
 
         total_amount = 0
         verified_items = []
@@ -707,7 +707,7 @@ def place_order(
                 """
                 SELECT id, name, price, stock
                 FROM products
-                WHERE id = ?
+                WHERE id = %s
                 """,
                 (item.product_id,)
             )
@@ -749,7 +749,8 @@ def place_order(
                 total_amount,
                 status
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
             """,
             (
                 current_buyer["id"],
@@ -763,7 +764,7 @@ def place_order(
             )
         )
 
-        order_id = cursor.lastrowid
+        order_id = cursor.fetchone()["id"]
 
         for item in verified_items:
 
@@ -771,7 +772,7 @@ def place_order(
                 """
                 INSERT INTO order_items
                 (order_id, product_id, quantity, price)
-                VALUES (?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s)
                 """,
                 (
                     order_id,
@@ -784,8 +785,8 @@ def place_order(
             cursor.execute(
                 """
                 UPDATE products
-                SET stock = stock - ?
-                WHERE id = ? AND stock >= ?
+                SET stock = stock - %s
+                WHERE id = %s AND stock >= %s
                 """,
                 (
                     item["quantity"],
@@ -835,7 +836,7 @@ def get_my_orders(
             """
             SELECT *
             FROM orders
-            WHERE buyer_id = ?
+            WHERE buyer_id = %s
             ORDER BY id DESC
             """,
             (current_buyer["id"],)
@@ -859,7 +860,7 @@ def get_my_orders(
                 FROM order_items
                 JOIN products
                 ON order_items.product_id = products.id
-                WHERE order_items.order_id = ?
+                WHERE order_items.order_id = %s
                 """,
                 (order["id"],)
             )
@@ -910,7 +911,7 @@ def update_finished_auctions(cursor):
         SELECT id
         FROM auctions
         WHERE status != 'Ended'
-        AND ends_at <= ?
+        AND ends_at <= %s
         """,
         (now,)
     )
@@ -923,7 +924,7 @@ def update_finished_auctions(cursor):
             """
             SELECT bidder_id, amount
             FROM bids
-            WHERE auction_id = ?
+            WHERE auction_id = %s
             ORDER BY amount DESC, id DESC
             LIMIT 1
             """,
@@ -941,8 +942,8 @@ def update_finished_auctions(cursor):
             """
             UPDATE auctions
             SET status = 'Ended',
-                winner_id = ?
-            WHERE id = ?
+                winner_id = %s
+            WHERE id = %s
             """,
             (winner_id, auction["id"])
         )
@@ -957,8 +958,8 @@ def update_started_auctions(cursor):
         UPDATE auctions
         SET status = 'Active'
         WHERE status = 'Scheduled'
-        AND starts_at <= ?
-        AND ends_at > ?
+        AND starts_at <= %s
+        AND ends_at > %s
         """,
         (now, now)
     )
@@ -997,13 +998,13 @@ def create_auction(
     cursor = conn.cursor()
 
     try:
-        cursor.execute("BEGIN IMMEDIATE")
 
         cursor.execute(
             """
             SELECT id, name, stock
             FROM products
-            WHERE id = ? AND seller_id = ?
+            WHERE id = %s AND seller_id = %s
+            FOR UPDATE
             """,
             (
                 auction.product_id,
@@ -1037,7 +1038,8 @@ def create_auction(
                 ends_at,
                 status
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
             """,
             (
                 auction.product_id,
@@ -1050,7 +1052,7 @@ def create_auction(
             )
         )
 
-        auction_id = cursor.lastrowid
+        auction_id = cursor.fetchone()["id"]
 
         conn.commit()
 
@@ -1095,7 +1097,7 @@ def get_my_auctions(
             FROM auctions
             JOIN products
                 ON auctions.product_id = products.id
-            WHERE auctions.seller_id = ?
+            WHERE auctions.seller_id = %s
             ORDER BY auctions.id DESC
             """,
             (current_seller["id"],)
@@ -1137,7 +1139,7 @@ def get_auction_bids(
             """
             SELECT id
             FROM auctions
-            WHERE id = ? AND seller_id = ?
+            WHERE id = %s AND seller_id = %s
             """,
             (auction_id, current_seller["id"])
         )
@@ -1160,7 +1162,7 @@ def get_auction_bids(
             FROM bids
             JOIN users
                 ON bids.bidder_id = users.id
-            WHERE bids.auction_id = ?
+            WHERE bids.auction_id = %s
             ORDER BY bids.amount DESC, bids.id DESC
             """,
             (auction_id,)
@@ -1199,7 +1201,8 @@ def get_public_bid_history(auction_id: int):
             """
             SELECT id
             FROM auctions
-            WHERE id = ?
+            WHERE id = %s
+            FOR UPDATE
             """,
             (auction_id,)
         )
@@ -1218,7 +1221,7 @@ def get_public_bid_history(auction_id: int):
                 bids.amount,
                 bids.created_at
             FROM bids
-            WHERE bids.auction_id = ?
+            WHERE bids.auction_id = %s
             ORDER BY bids.created_at DESC, bids.id DESC
             """,
             (auction_id,)
@@ -1328,7 +1331,7 @@ def get_auction_details(auction_id: int):
                 ON auctions.seller_id = users.id
             LEFT JOIN users AS winner
                 ON auctions.winner_id = winner.id
-            WHERE auctions.id = ?
+            WHERE auctions.id = %s
             """,
             (auction_id,)
         )
@@ -1347,7 +1350,7 @@ def get_auction_details(auction_id: int):
             """
             SELECT COUNT(*) AS bid_count
             FROM bids
-            WHERE auction_id = ?
+            WHERE auction_id = %s
             """,
             (auction_id,)
         )
@@ -1379,7 +1382,6 @@ def place_bid(
     try:
         # Lock the database transaction to prevent
         # simultaneous bids from overwriting each other.
-        cursor.execute("BEGIN IMMEDIATE")
 
         update_finished_auctions(cursor)
 
@@ -1387,7 +1389,7 @@ def place_bid(
             """
             SELECT *
             FROM auctions
-            WHERE id = ?
+            WHERE id = %s
             """,
             (auction_id,)
         )
@@ -1442,7 +1444,7 @@ def place_bid(
             """
             INSERT INTO bids
             (auction_id, bidder_id, amount)
-            VALUES (?, ?, ?)
+            VALUES (%s, %s, %s)
             """,
             (
                 auction_id,
@@ -1455,9 +1457,9 @@ def place_bid(
         cursor.execute(
             """
             UPDATE auctions
-            SET current_bid = ?,
+            SET current_bid = %s,
                 status = 'Active'
-            WHERE id = ?
+            WHERE id = %s
             """,
             (bid.amount, auction_id)
         )

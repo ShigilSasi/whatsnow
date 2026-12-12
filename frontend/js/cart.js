@@ -3,10 +3,26 @@
 // =================================
 
 // Use the same storage key throughout the application
+function getCurrentCartKey() {
+    const currentUser = JSON.parse(
+        localStorage.getItem("currentUser") || "null"
+    );
+
+    if (
+        currentUser &&
+        currentUser.role === "buyer" &&
+        currentUser.id != null
+    ) {
+        return `whatsnow_cart_user_${currentUser.id}`;
+    }
+
+    return "whatsnow_cart_guest";
+}
+
 function getCart() {
 
     return JSON.parse(
-        localStorage.getItem("whatsnow_cart") || "[]"
+        localStorage.getItem(getCurrentCartKey()) || "[]"
     );
 
 }
@@ -15,7 +31,7 @@ function getCart() {
 function saveCart(cart) {
 
     localStorage.setItem(
-        "whatsnow_cart",
+        getCurrentCartKey(),
         JSON.stringify(cart)
     );
 

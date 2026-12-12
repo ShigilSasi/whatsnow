@@ -8,9 +8,25 @@ const checkoutMessage = document.getElementById("checkoutMessage");
 // GET CART
 // =================================
 
+function getCurrentCartKey() {
+    const currentUser = JSON.parse(
+        localStorage.getItem("currentUser") || "null"
+    );
+
+    if (
+        currentUser &&
+        currentUser.role === "buyer" &&
+        currentUser.id != null
+    ) {
+        return `whatsnow_cart_user_${currentUser.id}`;
+    }
+
+    return "whatsnow_cart_guest";
+}
+
 function getCart() {
 
-    return JSON.parse(localStorage.getItem("whatsnow_cart")) || [];
+    return JSON.parse(localStorage.getItem(getCurrentCartKey())) || [];
 
 }
 
@@ -178,7 +194,7 @@ if (checkoutForm) {
             );
 
             // Clear shopping cart.
-            localStorage.removeItem("whatsnow_cart");
+            localStorage.removeItem(getCurrentCartKey());
 
             // Update cart count.
             window.dispatchEvent(new Event("cartUpdated"));

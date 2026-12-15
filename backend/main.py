@@ -1,4 +1,8 @@
-from fastapi import FastAPI, HTTPException, Depends
+from contextlib import asynccontextmanager
+import asyncio
+import json
+
+from fastapi import FastAPI, HTTPException, Depends, WebSocket, WebSocketDisconnect, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -13,11 +17,85 @@ from pathlib import Path
 import jwt
 
 from backend.database import get_connection, initialize_database
+from backend.realtime import realtime_manager, to_json_safe
 
 import os
 from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+
+
+# =================================
+# LIFESPAN & BACKGROUND WORKER
+# =================================
+
+def _run_auction_lifecycle_tick():
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        started = update_started_auctions(cursor)
+        ended = update_finished_auctions(cursor)
+        conn.commit()
+        return started, ended
+    except Exception:
+        conn.rollback()
+        return [], []
+    finally:
+        conn.close()
+
+
+async def auction_lifecycle_worker():
+    """Periodically activate scheduled auctions and close expired auctions."""
+    while True:
+        try:
+            await asyncio.sleep(5)
+            started, ended = await asyncio.to_thread(_run_auction_lifecycle_tick)
+
+            for item in started:
+                linked = await asyncio.to_thread(get_streams_for_auction, item["id"])
+                await realtime_manager.broadcast_auction_status(
+                    item["id"],
+                    {
+                        "type": "auction_started",
+                        "auction_id": item["id"],
+                        "status": "Active",
+                        "current_bid": to_json_safe(item["current_bid"]),
+                    },
+                    linked_stream_ids=linked,
+                )
+
+            for item in ended:
+                linked = await asyncio.to_thread(get_streams_for_auction, item["id"])
+                await realtime_manager.broadcast_auction_status(
+                    item["id"],
+                    {
+                        "type": "auction_ended",
+                        "auction_id": item["id"],
+                        "status": "Ended",
+                        "winner_id": item["winner_id"],
+                        "winner_name": item["winner_name"],
+                        "final_price": to_json_safe(item["final_price"]),
+                    },
+                    linked_stream_ids=linked,
+                )
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            await asyncio.sleep(5)
+
+
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI):
+    worker_task = asyncio.create_task(auction_lifecycle_worker())
+    try:
+        yield
+    finally:
+        worker_task.cancel()
+        try:
+            await worker_task
+        except asyncio.CancelledError:
+            pass
+
 
 # =================================
 # FASTAPI APPLICATION
@@ -26,7 +104,8 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 app = FastAPI(
     title="What'sNow API",
     description="Backend API for the What'sNow social shopping platform",
-    version="1.0.0"
+    version="1.1.0",
+    lifespan=lifespan,
 )
 
 
@@ -60,7 +139,7 @@ if not SECRET_KEY:
     raise RuntimeError("SECRET_KEY environment variable is missing")
 
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60
+ACCESS_TOKEN_EXPIRE_MINUTES = 240
 
 security = HTTPBearer()
 
@@ -85,32 +164,22 @@ def create_access_token(user_data: dict):
     )
 
 
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security)
-):
-
-    token = credentials.credentials
-
+def decode_user_from_token(token: str) -> dict | None:
+    """Validate a JWT token and return the user dict from PostgreSQL, or None."""
+    if not token:
+        return None
     try:
         payload = jwt.decode(
             token,
             SECRET_KEY,
             algorithms=[ALGORITHM]
         )
-
         user_id = int(payload["sub"])
-
     except (jwt.InvalidTokenError, KeyError, TypeError, ValueError):
-
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid or expired token",
-            headers={"WWW-Authenticate": "Bearer"}
-        )
+        return None
 
     conn = get_connection()
     cursor = conn.cursor()
-
     try:
         cursor.execute(
             """
@@ -120,19 +189,26 @@ def get_current_user(
             """,
             (user_id,)
         )
-
         user = cursor.fetchone()
-
-        if user is None:
-            raise HTTPException(
-                status_code=401,
-                detail="User not found"
-            )
-
-        return dict(user)
-
+        return dict(user) if user else None
     finally:
         conn.close()
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+
+    user = decode_user_from_token(credentials.credentials)
+
+    if user is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"}
+        )
+
+    return user
 
 
 # =================================
@@ -231,6 +307,26 @@ class OrderCreate(BaseModel):
     items: list[OrderItem] = Field(min_length=1)
 
 
+ORDER_STATUSES = [
+    "Pending",
+    "Confirmed",
+    "Packed",
+    "Shipped",
+    "Out for Delivery",
+    "Delivered",
+    "Cancelled",
+]
+
+
+class ShippingUpdate(BaseModel):
+    status: str
+    tracking_number: str | None = None
+    carrier: str | None = None
+    estimated_delivery: str | None = None
+    location: str = ""
+    note: str = ""
+
+
 # =================================
 # AUCTION MODELS
 # =================================
@@ -244,6 +340,43 @@ class AuctionCreate(BaseModel):
 
 class BidCreate(BaseModel):
     amount: float = Field(gt=0)
+
+
+class AuctionCheckout(BaseModel):
+    phone: str
+    address: str
+    city: str
+    pincode: str
+
+
+# =================================
+# LIVE STREAM MODELS
+# =================================
+
+class StreamCreate(BaseModel):
+    title: str
+    description: str = ""
+    category: str = "General"
+    thumbnail: str = "🎥"
+    featured_product_id: int | None = None
+    auction_id: int | None = None
+    stream_mode: str = "showcase"
+    go_live_now: bool = True
+
+
+class StreamFeatureProduct(BaseModel):
+    product_id: int | None = None
+    auction_id: int | None = None
+
+
+class StreamMessageCreate(BaseModel):
+    message: str
+    message_type: str = "chat"
+
+
+class StreamPinUpdate(BaseModel):
+    pinned_message: str = ""
+    message_id: int | None = None
 
 
 # =================================
@@ -801,6 +934,21 @@ def place_order(
                     detail="Product stock changed. Please try again."
                 )
 
+        cursor.execute(
+            """
+            INSERT INTO order_tracking_events
+            (order_id, status, location, note, updated_by)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (
+                order_id,
+                "Pending",
+                order.city.strip(),
+                "Order placed and awaiting seller confirmation",
+                current_buyer["id"]
+            )
+        )
+
         conn.commit()
 
         return {
@@ -817,6 +965,45 @@ def place_order(
 
     finally:
         conn.close()
+
+
+def fetch_order_items_and_events(cursor, order_id: int):
+    cursor.execute(
+        """
+        SELECT
+            order_items.product_id,
+            order_items.quantity,
+            order_items.price,
+            products.name,
+            products.image,
+            products.seller_id
+        FROM order_items
+        JOIN products
+        ON order_items.product_id = products.id
+        WHERE order_items.order_id = %s
+        """,
+        (order_id,)
+    )
+    items = [dict(row) for row in cursor.fetchall()]
+
+    cursor.execute(
+        """
+        SELECT
+            id,
+            order_id,
+            status,
+            location,
+            note,
+            created_at
+        FROM order_tracking_events
+        WHERE order_id = %s
+        ORDER BY created_at ASC, id ASC
+        """,
+        (order_id,)
+    )
+    tracking_events = [dict(row) for row in cursor.fetchall()]
+
+    return items, tracking_events
 
 
 # =================================
@@ -848,27 +1035,11 @@ def get_my_orders(
         ]
 
         for order in orders:
-
-            cursor.execute(
-                """
-                SELECT
-                    order_items.product_id,
-                    order_items.quantity,
-                    order_items.price,
-                    products.name,
-                    products.image
-                FROM order_items
-                JOIN products
-                ON order_items.product_id = products.id
-                WHERE order_items.order_id = %s
-                """,
-                (order["id"],)
+            items, tracking_events = fetch_order_items_and_events(
+                cursor, order["id"]
             )
-
-            order["items"] = [
-                dict(row)
-                for row in cursor.fetchall()
-            ]
+            order["items"] = items
+            order["tracking_events"] = tracking_events
 
         return {
             "count": len(orders),
@@ -877,6 +1048,261 @@ def get_my_orders(
 
     finally:
         conn.close()
+
+
+# =================================
+# ORDER TRACKING DETAILS
+# =================================
+
+@app.get("/api/orders/{order_id}/tracking")
+def get_order_tracking(
+    order_id: int,
+    current_user: dict = Depends(get_current_user)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            "SELECT * FROM orders WHERE id = %s",
+            (order_id,)
+        )
+        order = cursor.fetchone()
+        if order is None:
+            raise HTTPException(status_code=404, detail="Order not found")
+
+        order_dict = dict(order)
+        items, tracking_events = fetch_order_items_and_events(cursor, order_id)
+
+        is_buyer_owner = (
+            current_user["role"] == "buyer"
+            and order_dict.get("buyer_id") == current_user["id"]
+        )
+        is_seller_owner = (
+            current_user["role"] == "seller"
+            and any(item.get("seller_id") == current_user["id"] for item in items)
+        )
+
+        if not (is_buyer_owner or is_seller_owner):
+            raise HTTPException(
+                status_code=403,
+                detail="You do not have permission to view this order"
+            )
+
+        order_dict["items"] = items
+        order_dict["tracking_events"] = tracking_events
+        return order_dict
+
+    finally:
+        conn.close()
+
+
+# =================================
+# SELLER ORDERS & SHIPPING UPDATES
+# =================================
+
+@app.get("/api/seller/orders")
+def get_seller_orders(
+    current_seller: dict = Depends(get_current_seller)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            """
+            SELECT DISTINCT o.*
+            FROM orders o
+            JOIN order_items oi ON oi.order_id = o.id
+            JOIN products p ON oi.product_id = p.id
+            WHERE p.seller_id = %s
+            ORDER BY o.id DESC
+            """,
+            (current_seller["id"],)
+        )
+
+        orders = [dict(row) for row in cursor.fetchall()]
+
+        for order in orders:
+            items, tracking_events = fetch_order_items_and_events(
+                cursor, order["id"]
+            )
+            order["items"] = items
+            order["tracking_events"] = tracking_events
+
+        return {
+            "count": len(orders),
+            "orders": orders
+        }
+
+    finally:
+        conn.close()
+
+
+@app.put("/api/seller/orders/{order_id}/shipping")
+async def update_order_shipping(
+    order_id: int,
+    update: ShippingUpdate,
+    current_seller: dict = Depends(get_current_seller)
+):
+
+    normalized_status = update.status.strip()
+    matched_status = next(
+        (s for s in ORDER_STATUSES if s.lower() == normalized_status.lower()),
+        None
+    )
+    if matched_status is None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid status. Allowed: {', '.join(ORDER_STATUSES)}"
+        )
+
+    estimated_delivery_dt = None
+    if update.estimated_delivery and update.estimated_delivery.strip():
+        est_raw = update.estimated_delivery.strip()
+        try:
+            estimated_delivery_dt = datetime.fromisoformat(est_raw)
+            if estimated_delivery_dt.tzinfo is None:
+                estimated_delivery_dt = estimated_delivery_dt.replace(
+                    tzinfo=ZoneInfo("Asia/Kolkata")
+                )
+            estimated_delivery_dt = estimated_delivery_dt.astimezone(timezone.utc)
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid estimated delivery date format"
+            )
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            """
+            SELECT o.*
+            FROM orders o
+            WHERE o.id = %s
+            FOR UPDATE
+            """,
+            (order_id,)
+        )
+        order = cursor.fetchone()
+        if order is None:
+            raise HTTPException(status_code=404, detail="Order not found")
+
+        cursor.execute(
+            """
+            SELECT 1
+            FROM order_items oi
+            JOIN products p ON oi.product_id = p.id
+            WHERE oi.order_id = %s AND p.seller_id = %s
+            LIMIT 1
+            """,
+            (order_id, current_seller["id"])
+        )
+        if cursor.fetchone() is None:
+            raise HTTPException(
+                status_code=403,
+                detail="You can only update shipping for orders containing your products"
+            )
+
+        new_tracking_number = (
+            update.tracking_number.strip()
+            if update.tracking_number is not None
+            else order.get("tracking_number")
+        )
+        new_carrier = (
+            update.carrier.strip()
+            if update.carrier is not None
+            else order.get("carrier")
+        )
+        new_estimated = (
+            estimated_delivery_dt
+            if estimated_delivery_dt is not None
+            else order.get("estimated_delivery")
+        )
+        new_notes = (
+            update.note.strip()
+            if update.note.strip()
+            else order.get("shipping_notes")
+        )
+
+        cursor.execute(
+            """
+            UPDATE orders
+            SET status = %s,
+                tracking_number = %s,
+                carrier = %s,
+                estimated_delivery = %s,
+                shipping_notes = %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s
+            RETURNING *
+            """,
+            (
+                matched_status,
+                new_tracking_number,
+                new_carrier,
+                new_estimated,
+                new_notes,
+                order_id,
+            )
+        )
+        updated_order = dict(cursor.fetchone())
+
+        note_text = update.note.strip() or f"Order status updated to {matched_status}"
+        location_text = update.location.strip() or order.get("city") or ""
+
+        cursor.execute(
+            """
+            INSERT INTO order_tracking_events
+            (order_id, status, location, note, updated_by)
+            VALUES (%s, %s, %s, %s, %s)
+            RETURNING id, order_id, status, location, note, created_at
+            """,
+            (
+                order_id,
+                matched_status,
+                location_text,
+                note_text,
+                current_seller["id"],
+            )
+        )
+        new_event = dict(cursor.fetchone())
+
+        items, tracking_events = fetch_order_items_and_events(cursor, order_id)
+        updated_order["items"] = items
+        updated_order["tracking_events"] = tracking_events
+
+        conn.commit()
+
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    await realtime_manager.broadcast_order_update(
+        updated_order.get("buyer_id"),
+        order_id,
+        {
+            "type": "order_status_updated",
+            "order_id": order_id,
+            "status": matched_status,
+            "tracking_number": updated_order.get("tracking_number"),
+            "carrier": updated_order.get("carrier"),
+            "estimated_delivery": updated_order.get("estimated_delivery"),
+            "event": new_event,
+            "order": updated_order,
+        },
+    )
+
+    return {
+        "message": f"Order #{order_id} updated to {matched_status}",
+        "order": to_json_safe(updated_order),
+    }
 
 
 # =================================
@@ -902,13 +1328,26 @@ def parse_auction_datetime(value: str):
         )
 
 
+def get_streams_for_auction(auction_id: int) -> list[int]:
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "SELECT id FROM live_streams WHERE auction_id = %s AND status != 'Ended'",
+            (auction_id,)
+        )
+        return [row["id"] for row in cursor.fetchall()]
+    finally:
+        conn.close()
+
+
 def update_finished_auctions(cursor):
 
     now = datetime.now(timezone.utc).isoformat()
 
     cursor.execute(
         """
-        SELECT id
+        SELECT id, current_bid
         FROM auctions
         WHERE status != 'Ended'
         AND ends_at <= %s
@@ -917,15 +1356,17 @@ def update_finished_auctions(cursor):
     )
 
     finished_auctions = cursor.fetchall()
+    ended_results = []
 
     for auction in finished_auctions:
 
         cursor.execute(
             """
-            SELECT bidder_id, amount
+            SELECT bids.bidder_id, bids.amount, users.name AS winner_name
             FROM bids
-            WHERE auction_id = %s
-            ORDER BY amount DESC, id DESC
+            JOIN users ON bids.bidder_id = users.id
+            WHERE bids.auction_id = %s
+            ORDER BY bids.amount DESC, bids.id DESC
             LIMIT 1
             """,
             (auction["id"],)
@@ -933,10 +1374,9 @@ def update_finished_auctions(cursor):
 
         highest_bid = cursor.fetchone()
 
-        winner_id = (
-            highest_bid["bidder_id"]
-            if highest_bid else None
-        )
+        winner_id = highest_bid["bidder_id"] if highest_bid else None
+        winner_name = highest_bid["winner_name"] if highest_bid else None
+        final_price = highest_bid["amount"] if highest_bid else auction["current_bid"]
 
         cursor.execute(
             """
@@ -947,6 +1387,15 @@ def update_finished_auctions(cursor):
             """,
             (winner_id, auction["id"])
         )
+
+        ended_results.append({
+            "id": auction["id"],
+            "winner_id": winner_id,
+            "winner_name": winner_name,
+            "final_price": final_price,
+        })
+
+    return ended_results
 
 
 def update_started_auctions(cursor):
@@ -960,9 +1409,11 @@ def update_started_auctions(cursor):
         WHERE status = 'Scheduled'
         AND starts_at <= %s
         AND ends_at > %s
+        RETURNING id, current_bid
         """,
         (now, now)
     )
+    return [dict(row) for row in cursor.fetchall()]
 
 
 # =================================
@@ -970,7 +1421,7 @@ def update_started_auctions(cursor):
 # =================================
 
 @app.post("/api/auctions")
-def create_auction(
+async def create_auction(
     auction: AuctionCreate,
     current_seller: dict = Depends(get_current_seller)
 ):
@@ -1001,7 +1452,7 @@ def create_auction(
 
         cursor.execute(
             """
-            SELECT id, name, stock
+            SELECT id, name, stock, image, category
             FROM products
             WHERE id = %s AND seller_id = %s
             FOR UPDATE
@@ -1056,20 +1507,32 @@ def create_auction(
 
         conn.commit()
 
-        return {
-            "message": "Auction created successfully",
-            "auction_id": auction_id,
-            "product": product["name"],
-            "starting_price": auction.starting_price,
-            "status": status
-        }
-
     except Exception:
         conn.rollback()
         raise
 
     finally:
         conn.close()
+
+    await realtime_manager.broadcast(
+        "auctions_lobby",
+        {
+            "type": "auction_created",
+            "auction_id": auction_id,
+            "product_name": product["name"],
+            "starting_price": auction.starting_price,
+            "current_bid": auction.starting_price,
+            "status": status,
+        },
+    )
+
+    return {
+        "message": "Auction created successfully",
+        "auction_id": auction_id,
+        "product": product["name"],
+        "starting_price": auction.starting_price,
+        "status": status
+    }
 
 
 # =================================
@@ -1093,10 +1556,14 @@ def get_my_auctions(
             SELECT
                 auctions.*,
                 products.name AS product_name,
-                products.image AS product_image
+                products.image AS product_image,
+                winner.name AS winner_name,
+                (SELECT COUNT(*) FROM bids WHERE bids.auction_id = auctions.id) AS bid_count
             FROM auctions
             JOIN products
                 ON auctions.product_id = products.id
+            LEFT JOIN users AS winner
+                ON auctions.winner_id = winner.id
             WHERE auctions.seller_id = %s
             ORDER BY auctions.id DESC
             """,
@@ -1115,6 +1582,49 @@ def get_my_auctions(
             "auctions": auctions
         }
 
+    finally:
+        conn.close()
+
+
+# =================================
+# BUYER WON AUCTIONS
+# =================================
+
+@app.get("/api/auctions/my-wins")
+def get_my_won_auctions(
+    current_buyer: dict = Depends(get_current_buyer)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        update_finished_auctions(cursor)
+        update_started_auctions(cursor)
+
+        cursor.execute(
+            """
+            SELECT
+                auctions.*,
+                products.name AS product_name,
+                products.image AS product_image,
+                products.category,
+                users.name AS seller_name,
+                o.id AS claimed_order_id,
+                o.status AS claimed_order_status
+            FROM auctions
+            JOIN products ON auctions.product_id = products.id
+            JOIN users ON auctions.seller_id = users.id
+            LEFT JOIN orders o ON o.auction_id = auctions.id
+            WHERE auctions.winner_id = %s AND auctions.status = 'Ended'
+            ORDER BY auctions.id DESC
+            """,
+            (current_buyer["id"],)
+        )
+
+        wins = [dict(row) for row in cursor.fetchall()]
+        conn.commit()
+        return {"count": len(wins), "auctions": wins}
     finally:
         conn.close()
 
@@ -1184,6 +1694,7 @@ def get_auction_bids(
     finally:
         conn.close()
 
+
 # =================================
 # PUBLIC BID HISTORY
 # =================================
@@ -1218,9 +1729,12 @@ def get_public_bid_history(auction_id: int):
         cursor.execute(
             """
             SELECT
+                bids.id,
                 bids.amount,
-                bids.created_at
+                bids.created_at,
+                users.name AS bidder_name
             FROM bids
+            JOIN users ON bids.bidder_id = users.id
             WHERE bids.auction_id = %s
             ORDER BY bids.created_at DESC, bids.id DESC
             """,
@@ -1249,7 +1763,7 @@ def get_public_bid_history(auction_id: int):
 # =================================
 
 @app.get("/api/auctions")
-def get_available_auctions():
+def get_available_auctions(status: str | None = None):
 
     conn = get_connection()
     cursor = conn.cursor()
@@ -1258,8 +1772,18 @@ def get_available_auctions():
         update_finished_auctions(cursor)
         update_started_auctions(cursor)
 
+        where_clause = "WHERE auctions.status IN ('Active', 'Scheduled')"
+        params: list = []
+
+        if status:
+            if status.lower() == "all":
+                where_clause = ""
+            elif status in ("Active", "Scheduled", "Ended"):
+                where_clause = "WHERE auctions.status = %s"
+                params.append(status)
+
         cursor.execute(
-            """
+            f"""
             SELECT
                 auctions.id,
                 auctions.product_id,
@@ -1269,19 +1793,30 @@ def get_available_auctions():
                 auctions.starts_at,
                 auctions.ends_at,
                 auctions.status,
+                auctions.winner_id,
                 products.name AS product_name,
                 products.description,
                 products.image AS product_image,
                 products.category,
-                users.name AS seller_name
+                users.name AS seller_name,
+                winner.name AS winner_name,
+                o.id AS claimed_order_id,
+                (SELECT COUNT(*) FROM bids WHERE bids.auction_id = auctions.id) AS bid_count
             FROM auctions
             JOIN products
                 ON auctions.product_id = products.id
             JOIN users
                 ON auctions.seller_id = users.id
-            WHERE auctions.status IN ('Active', 'Scheduled')
-            ORDER BY auctions.starts_at ASC
-            """
+            LEFT JOIN users AS winner
+                ON auctions.winner_id = winner.id
+            LEFT JOIN orders o
+                ON o.auction_id = auctions.id
+            {where_clause}
+            ORDER BY
+                CASE auctions.status WHEN 'Active' THEN 0 WHEN 'Scheduled' THEN 1 ELSE 2 END,
+                auctions.starts_at ASC
+            """,
+            params,
         )
 
         auctions = [
@@ -1323,7 +1858,8 @@ def get_auction_details(auction_id: int):
                 products.image AS product_image,
                 products.category,
                 users.name AS seller_name,
-                winner.name AS winner_name
+                winner.name AS winner_name,
+                o.id AS claimed_order_id
             FROM auctions
             JOIN products
                 ON auctions.product_id = products.id
@@ -1331,6 +1867,8 @@ def get_auction_details(auction_id: int):
                 ON auctions.seller_id = users.id
             LEFT JOIN users AS winner
                 ON auctions.winner_id = winner.id
+            LEFT JOIN orders o
+                ON o.auction_id = auctions.id
             WHERE auctions.id = %s
             """,
             (auction_id,)
@@ -1357,6 +1895,23 @@ def get_auction_details(auction_id: int):
 
         result["bid_count"] = cursor.fetchone()["bid_count"]
 
+        cursor.execute(
+            """
+            SELECT
+                bids.id,
+                bids.amount,
+                bids.created_at,
+                users.name AS bidder_name
+            FROM bids
+            JOIN users ON bids.bidder_id = users.id
+            WHERE bids.auction_id = %s
+            ORDER BY bids.amount DESC, bids.id DESC
+            LIMIT 20
+            """,
+            (auction_id,)
+        )
+        result["recent_bids"] = [dict(row) for row in cursor.fetchall()]
+
         conn.commit()
 
         return result
@@ -1366,11 +1921,11 @@ def get_auction_details(auction_id: int):
 
 
 # =================================
-# PLACE BID - BUYER
+# PLACE BID - BUYER (CONCURRENCY-SAFE + REAL-TIME)
 # =================================
 
 @app.post("/api/auctions/{auction_id}/bid")
-def place_bid(
+async def place_bid(
     auction_id: int,
     bid: BidCreate,
     current_buyer: dict = Depends(get_current_buyer)
@@ -1380,9 +1935,8 @@ def place_bid(
     cursor = conn.cursor()
 
     try:
-        # Lock the database transaction to prevent
-        # simultaneous bids from overwriting each other.
-
+        # Lock the auction row to prevent simultaneous bids
+        # from racing past each other.
         update_finished_auctions(cursor)
 
         cursor.execute(
@@ -1390,6 +1944,7 @@ def place_bid(
             SELECT *
             FROM auctions
             WHERE id = %s
+            FOR UPDATE
             """,
             (auction_id,)
         )
@@ -1439,12 +1994,12 @@ def place_bid(
                 detail=f"Your bid must be at least ₹{minimum_bid:.2f}"
             )
 
-        # Save the bid in the database.
         cursor.execute(
             """
             INSERT INTO bids
             (auction_id, bidder_id, amount)
             VALUES (%s, %s, %s)
+            RETURNING id, created_at
             """,
             (
                 auction_id,
@@ -1452,8 +2007,8 @@ def place_bid(
                 bid.amount
             )
         )
+        new_bid = cursor.fetchone()
 
-        # Update the current highest bid.
         cursor.execute(
             """
             UPDATE auctions
@@ -1464,15 +2019,38 @@ def place_bid(
             (bid.amount, auction_id)
         )
 
-        conn.commit()
+        cursor.execute(
+            "SELECT COUNT(*) AS bid_count FROM bids WHERE auction_id = %s",
+            (auction_id,)
+        )
+        bid_count = cursor.fetchone()["bid_count"]
 
-        return {
-            "message": "Your bid was placed successfully!",
-            "auction_id": auction_id,
-            "bid_amount": bid.amount,
-            "current_bid": bid.amount,
-            "minimum_next_bid": bid.amount + 100
-        }
+        cursor.execute(
+            "SELECT id FROM live_streams WHERE auction_id = %s AND status != 'Ended'",
+            (auction_id,)
+        )
+        linked_streams = [row["id"] for row in cursor.fetchall()]
+
+        # Post live bid alert into linked stream chats
+        saved_stream_messages = []
+        for stream_id in linked_streams:
+            cursor.execute(
+                """
+                INSERT INTO stream_messages
+                (stream_id, user_id, sender_name, sender_role, message, message_type)
+                VALUES (%s, %s, %s, 'buyer', %s, 'bid')
+                RETURNING id, stream_id, user_id, sender_name, sender_role, message, message_type, is_pinned, created_at
+                """,
+                (
+                    stream_id,
+                    current_buyer["id"],
+                    current_buyer["name"],
+                    f"Placed a live bid of ₹{bid.amount:,.0f}!",
+                )
+            )
+            saved_stream_messages.append(dict(cursor.fetchone()))
+
+        conn.commit()
 
     except Exception:
         conn.rollback()
@@ -1480,6 +2058,1070 @@ def place_bid(
 
     finally:
         conn.close()
+
+    broadcast_payload = {
+        "type": "bid_placed",
+        "auction_id": auction_id,
+        "bid_id": new_bid["id"],
+        "bid_amount": float(bid.amount),
+        "current_bid": float(bid.amount),
+        "minimum_next_bid": float(bid.amount) + 100,
+        "bid_count": bid_count,
+        "bidder_name": current_buyer["name"],
+        "created_at": to_json_safe(new_bid["created_at"]),
+    }
+
+    await realtime_manager.broadcast_bid_update(
+        auction_id,
+        broadcast_payload,
+        linked_stream_ids=linked_streams,
+    )
+
+    for msg in saved_stream_messages:
+        await realtime_manager.broadcast(
+            f"stream:{msg['stream_id']}",
+            {"type": "chat_message", "data": msg},
+        )
+
+    return {
+        "message": "Your bid was placed successfully!",
+        "auction_id": auction_id,
+        "bid_amount": bid.amount,
+        "current_bid": bid.amount,
+        "minimum_next_bid": bid.amount + 100,
+        "bid_count": bid_count,
+        "bidder_name": current_buyer["name"],
+    }
+
+
+@app.post("/api/auctions/{auction_id}/end")
+async def end_auction_early(
+    auction_id: int,
+    current_seller: dict = Depends(get_current_seller)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            "SELECT * FROM auctions WHERE id = %s FOR UPDATE",
+            (auction_id,)
+        )
+        auction = cursor.fetchone()
+        if auction is None:
+            raise HTTPException(status_code=404, detail="Auction not found")
+        if auction["seller_id"] != current_seller["id"]:
+            raise HTTPException(status_code=403, detail="Only the auction seller can end this auction")
+        if auction["status"] == "Ended":
+            raise HTTPException(status_code=400, detail="Auction has already ended")
+
+        cursor.execute(
+            """
+            SELECT bids.bidder_id, bids.amount, users.name AS winner_name
+            FROM bids
+            JOIN users ON bids.bidder_id = users.id
+            WHERE bids.auction_id = %s
+            ORDER BY bids.amount DESC, bids.id DESC
+            LIMIT 1
+            """,
+            (auction_id,)
+        )
+        highest_bid = cursor.fetchone()
+        winner_id = highest_bid["bidder_id"] if highest_bid else None
+        winner_name = highest_bid["winner_name"] if highest_bid else None
+        final_price = highest_bid["amount"] if highest_bid else auction["current_bid"]
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        cursor.execute(
+            """
+            UPDATE auctions
+            SET status = 'Ended',
+                winner_id = %s,
+                ends_at = %s
+            WHERE id = %s
+            """,
+            (winner_id, now_iso, auction_id)
+        )
+
+        linked_streams = [
+            row["id"]
+            for row in cursor.execute(
+                "SELECT id FROM live_streams WHERE auction_id = %s AND status != 'Ended'",
+                (auction_id,)
+            ).fetchall()
+        ]
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    await realtime_manager.broadcast_auction_status(
+        auction_id,
+        {
+            "type": "auction_ended",
+            "auction_id": auction_id,
+            "status": "Ended",
+            "winner_id": winner_id,
+            "winner_name": winner_name,
+            "final_price": to_json_safe(final_price),
+        },
+        linked_stream_ids=linked_streams,
+    )
+
+    return {
+        "message": "Auction ended successfully",
+        "auction_id": auction_id,
+        "winner_id": winner_id,
+        "winner_name": winner_name,
+        "final_price": to_json_safe(final_price),
+    }
+
+
+@app.post("/api/auctions/{auction_id}/checkout")
+def checkout_won_auction(
+    auction_id: int,
+    details: AuctionCheckout,
+    current_buyer: dict = Depends(get_current_buyer)
+):
+
+    if not details.phone.isdigit() or len(details.phone) != 10:
+        raise HTTPException(status_code=400, detail="Enter a valid 10-digit phone number")
+    if not details.pincode.isdigit() or len(details.pincode) != 6:
+        raise HTTPException(status_code=400, detail="Enter a valid 6-digit PIN code")
+    if not details.address.strip() or not details.city.strip():
+        raise HTTPException(status_code=400, detail="Address and city are required")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        update_finished_auctions(cursor)
+
+        cursor.execute(
+            """
+            SELECT a.*, p.name AS product_name, p.stock AS product_stock
+            FROM auctions a
+            JOIN products p ON a.product_id = p.id
+            WHERE a.id = %s
+            FOR UPDATE
+            """,
+            (auction_id,)
+        )
+        auction = cursor.fetchone()
+        if auction is None:
+            raise HTTPException(status_code=404, detail="Auction not found")
+        if auction["status"] != "Ended":
+            raise HTTPException(status_code=400, detail="Auction has not ended yet")
+        if auction["winner_id"] != current_buyer["id"]:
+            raise HTTPException(status_code=403, detail="Only the winning bidder can checkout this auction")
+
+        cursor.execute(
+            "SELECT id FROM orders WHERE auction_id = %s",
+            (auction_id,)
+        )
+        if cursor.fetchone() is not None:
+            raise HTTPException(status_code=409, detail="This won auction has already been checked out")
+
+        winning_price = float(auction["current_bid"])
+
+        cursor.execute(
+            """
+            INSERT INTO orders
+            (buyer_id, customer_name, phone, address, city, pincode, total_amount, status, auction_id)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, 'Pending', %s)
+            RETURNING id
+            """,
+            (
+                current_buyer["id"],
+                current_buyer["name"],
+                details.phone,
+                details.address.strip(),
+                details.city.strip(),
+                details.pincode,
+                winning_price,
+                auction_id,
+            )
+        )
+        order_id = cursor.fetchone()["id"]
+
+        cursor.execute(
+            """
+            INSERT INTO order_items (order_id, product_id, quantity, price)
+            VALUES (%s, %s, 1, %s)
+            """,
+            (order_id, auction["product_id"], winning_price)
+        )
+
+        if auction["product_stock"] > 0:
+            cursor.execute(
+                "UPDATE products SET stock = stock - 1 WHERE id = %s AND stock > 0",
+                (auction["product_id"],)
+            )
+
+        cursor.execute(
+            """
+            INSERT INTO order_tracking_events
+            (order_id, status, location, note, updated_by)
+            VALUES (%s, 'Pending', %s, %s, %s)
+            """,
+            (
+                order_id,
+                details.city.strip(),
+                f"Auction #{auction_id} won and order placed",
+                current_buyer["id"],
+            )
+        )
+
+        conn.commit()
+
+        return {
+            "message": "Won auction order placed successfully!",
+            "order_id": order_id,
+            "auction_id": auction_id,
+            "total_amount": round(winning_price, 2),
+            "status": "Pending",
+            "items": [
+                {
+                    "product_id": auction["product_id"],
+                    "name": auction["product_name"],
+                    "price": winning_price,
+                    "quantity": 1,
+                }
+            ],
+        }
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+# =================================
+# LIVE STREAMING ENDPOINTS
+# =================================
+
+def enrich_stream_row(cursor, stream_row: dict) -> dict:
+    stream = dict(stream_row)
+    live_count = realtime_manager.get_stream_viewer_count(stream["id"])
+    stream["active_viewers"] = max(live_count, int(stream.get("viewer_count") or 0)) if stream["status"] == "Live" else 0
+    host_info = realtime_manager.get_stream_host(stream["id"])
+    stream["broadcaster_online"] = host_info is not None
+    if host_info:
+        stream["stream_mode"] = host_info.get("stream_mode", stream.get("stream_mode", "showcase"))
+
+    if stream.get("featured_product_id"):
+        cursor.execute(
+            "SELECT id, name, price, category, description, image, stock, seller_id FROM products WHERE id = %s",
+            (stream["featured_product_id"],)
+        )
+        prod = cursor.fetchone()
+        stream["featured_product"] = dict(prod) if prod else None
+    else:
+        stream["featured_product"] = None
+
+    if stream.get("auction_id"):
+        update_finished_auctions(cursor)
+        update_started_auctions(cursor)
+        cursor.execute(
+            """
+            SELECT a.*, p.name AS product_name, p.image AS product_image, w.name AS winner_name,
+                   (SELECT COUNT(*) FROM bids WHERE bids.auction_id = a.id) AS bid_count
+            FROM auctions a
+            JOIN products p ON a.product_id = p.id
+            LEFT JOIN users w ON a.winner_id = w.id
+            WHERE a.id = %s
+            """,
+            (stream["auction_id"],)
+        )
+        auc = cursor.fetchone()
+        stream["auction"] = dict(auc) if auc else None
+    else:
+        stream["auction"] = None
+
+    return stream
+
+
+@app.get("/api/streams")
+def get_live_streams(status: str | None = None):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        where_clause = "WHERE ls.status IN ('Live', 'Scheduled')"
+        params: list = []
+        if status:
+            if status.lower() == "all":
+                where_clause = ""
+            elif status in ("Live", "Scheduled", "Ended"):
+                where_clause = "WHERE ls.status = %s"
+                params.append(status)
+
+        cursor.execute(
+            f"""
+            SELECT ls.*, u.name AS seller_name
+            FROM live_streams ls
+            JOIN users u ON ls.seller_id = u.id
+            {where_clause}
+            ORDER BY
+                CASE ls.status WHEN 'Live' THEN 0 WHEN 'Scheduled' THEN 1 ELSE 2 END,
+                ls.id DESC
+            """,
+            params,
+        )
+        rows = cursor.fetchall()
+        streams = [enrich_stream_row(cursor, dict(r)) for r in rows]
+        conn.commit()
+        return {"count": len(streams), "streams": streams}
+    finally:
+        conn.close()
+
+
+@app.get("/api/streams/my-streams")
+def get_my_streams(
+    current_seller: dict = Depends(get_current_seller)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            """
+            SELECT ls.*, u.name AS seller_name
+            FROM live_streams ls
+            JOIN users u ON ls.seller_id = u.id
+            WHERE ls.seller_id = %s
+            ORDER BY ls.id DESC
+            """,
+            (current_seller["id"],)
+        )
+        rows = cursor.fetchall()
+        streams = [enrich_stream_row(cursor, dict(r)) for r in rows]
+        conn.commit()
+        return {"count": len(streams), "streams": streams}
+    finally:
+        conn.close()
+
+
+@app.post("/api/streams")
+async def create_live_stream(
+    stream: StreamCreate,
+    current_seller: dict = Depends(get_current_seller)
+):
+
+    if not stream.title.strip():
+        raise HTTPException(status_code=400, detail="Stream title cannot be empty")
+
+    allowed_modes = {"camera", "screen", "showcase"}
+    mode = stream.stream_mode.lower() if stream.stream_mode else "showcase"
+    if mode not in allowed_modes:
+        mode = "showcase"
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        if stream.featured_product_id is not None:
+            cursor.execute(
+                "SELECT id FROM products WHERE id = %s AND seller_id = %s",
+                (stream.featured_product_id, current_seller["id"])
+            )
+            if cursor.fetchone() is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Featured product not found or does not belong to you"
+                )
+
+        if stream.auction_id is not None:
+            cursor.execute(
+                "SELECT id FROM auctions WHERE id = %s AND seller_id = %s",
+                (stream.auction_id, current_seller["id"])
+            )
+            if cursor.fetchone() is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Auction not found or does not belong to you"
+                )
+
+        status = "Live" if stream.go_live_now else "Scheduled"
+        started_at = datetime.now(timezone.utc) if stream.go_live_now else None
+
+        cursor.execute(
+            """
+            INSERT INTO live_streams (
+                seller_id, title, description, category, thumbnail,
+                featured_product_id, auction_id, status, stream_mode, started_at
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            RETURNING *
+            """,
+            (
+                current_seller["id"],
+                stream.title.strip(),
+                stream.description.strip(),
+                stream.category.strip() or "General",
+                stream.thumbnail.strip() or "🎥",
+                stream.featured_product_id,
+                stream.auction_id,
+                status,
+                mode,
+                started_at,
+            )
+        )
+        created = dict(cursor.fetchone())
+        created["seller_name"] = current_seller["name"]
+
+        cursor.execute(
+            """
+            INSERT INTO stream_messages
+            (stream_id, user_id, sender_name, sender_role, message, message_type)
+            VALUES (%s, %s, %s, 'seller', %s, 'system')
+            """,
+            (
+                created["id"],
+                current_seller["id"],
+                current_seller["name"],
+                f"Stream '{created['title']}' created ({status})!",
+            )
+        )
+
+        enriched = enrich_stream_row(cursor, created)
+        conn.commit()
+        return {"message": "Live stream created", "stream": enriched}
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+@app.get("/api/streams/{stream_id}")
+def get_stream_details(stream_id: int):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            """
+            SELECT ls.*, u.name AS seller_name
+            FROM live_streams ls
+            JOIN users u ON ls.seller_id = u.id
+            WHERE ls.id = %s
+            """,
+            (stream_id,)
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Live stream not found")
+
+        stream = enrich_stream_row(cursor, dict(row))
+
+        cursor.execute(
+            """
+            SELECT id, stream_id, user_id, sender_name, sender_role,
+                   message, message_type, is_pinned, created_at
+            FROM stream_messages
+            WHERE stream_id = %s
+            ORDER BY id DESC
+            LIMIT 60
+            """,
+            (stream_id,)
+        )
+        messages = [dict(m) for m in cursor.fetchall()]
+        messages.reverse()
+        stream["messages"] = messages
+
+        conn.commit()
+        return stream
+    finally:
+        conn.close()
+
+
+@app.post("/api/streams/{stream_id}/start")
+async def start_live_stream(
+    stream_id: int,
+    current_seller: dict = Depends(get_current_seller)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            "SELECT * FROM live_streams WHERE id = %s AND seller_id = %s FOR UPDATE",
+            (stream_id, current_seller["id"])
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Stream not found")
+
+        cursor.execute(
+            """
+            UPDATE live_streams
+            SET status = 'Live',
+                started_at = COALESCE(started_at, CURRENT_TIMESTAMP),
+                ended_at = NULL
+            WHERE id = %s
+            RETURNING *
+            """,
+            (stream_id,)
+        )
+        updated = dict(cursor.fetchone())
+        updated["seller_name"] = current_seller["name"]
+        enriched = enrich_stream_row(cursor, updated)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    await realtime_manager.broadcast(
+        f"stream:{stream_id}",
+        {"type": "stream_status_changed", "status": "Live", "stream": enriched},
+    )
+    return {"message": "Stream is now Live!", "stream": enriched}
+
+
+@app.post("/api/streams/{stream_id}/end")
+async def end_live_stream(
+    stream_id: int,
+    current_seller: dict = Depends(get_current_seller)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            "SELECT * FROM live_streams WHERE id = %s AND seller_id = %s FOR UPDATE",
+            (stream_id, current_seller["id"])
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Stream not found")
+
+        cursor.execute(
+            """
+            UPDATE live_streams
+            SET status = 'Ended',
+                viewer_count = 0,
+                ended_at = CURRENT_TIMESTAMP
+            WHERE id = %s
+            RETURNING *
+            """,
+            (stream_id,)
+        )
+        updated = dict(cursor.fetchone())
+        updated["seller_name"] = current_seller["name"]
+        enriched = enrich_stream_row(cursor, updated)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    realtime_manager.set_stream_host(stream_id, None)
+    await realtime_manager.broadcast(
+        f"stream:{stream_id}",
+        {
+            "type": "stream_status_changed",
+            "status": "Ended",
+            "broadcaster_online": False,
+            "stream": enriched,
+        },
+    )
+    return {"message": "Stream ended", "stream": enriched}
+
+
+@app.post("/api/streams/{stream_id}/feature-product")
+async def update_stream_featured_product(
+    stream_id: int,
+    payload: StreamFeatureProduct,
+    current_seller: dict = Depends(get_current_seller)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            "SELECT * FROM live_streams WHERE id = %s AND seller_id = %s FOR UPDATE",
+            (stream_id, current_seller["id"])
+        )
+        stream = cursor.fetchone()
+        if stream is None:
+            raise HTTPException(status_code=404, detail="Stream not found")
+
+        if payload.product_id is not None:
+            cursor.execute(
+                "SELECT id FROM products WHERE id = %s AND seller_id = %s",
+                (payload.product_id, current_seller["id"])
+            )
+            if cursor.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Product not found or does not belong to you")
+
+        if payload.auction_id is not None:
+            cursor.execute(
+                "SELECT id FROM auctions WHERE id = %s AND seller_id = %s",
+                (payload.auction_id, current_seller["id"])
+            )
+            if cursor.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Auction not found or does not belong to you")
+
+        new_product_id = payload.product_id if payload.product_id is not None else stream["featured_product_id"]
+        new_auction_id = payload.auction_id if payload.auction_id is not None else stream["auction_id"]
+
+        cursor.execute(
+            """
+            UPDATE live_streams
+            SET featured_product_id = %s,
+                auction_id = %s
+            WHERE id = %s
+            RETURNING *
+            """,
+            (new_product_id, new_auction_id, stream_id)
+        )
+        updated = dict(cursor.fetchone())
+        updated["seller_name"] = current_seller["name"]
+        enriched = enrich_stream_row(cursor, updated)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    await realtime_manager.broadcast(
+        f"stream:{stream_id}",
+        {
+            "type": "featured_product_updated",
+            "featured_product": enriched.get("featured_product"),
+            "auction": enriched.get("auction"),
+        },
+    )
+    return {"message": "Featured item updated", "stream": enriched}
+
+
+@app.post("/api/streams/{stream_id}/messages")
+async def post_stream_message(
+    stream_id: int,
+    body: StreamMessageCreate,
+    current_user: dict = Depends(get_current_user)
+):
+
+    text = body.message.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Message cannot be empty")
+    if len(text) > 500:
+        raise HTTPException(status_code=400, detail="Message too long (max 500 chars)")
+
+    msg_type = body.message_type if body.message_type in ("chat", "question") else "chat"
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("SELECT id FROM live_streams WHERE id = %s", (stream_id,))
+        if cursor.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Stream not found")
+
+        cursor.execute(
+            """
+            INSERT INTO stream_messages
+            (stream_id, user_id, sender_name, sender_role, message, message_type)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            RETURNING id, stream_id, user_id, sender_name, sender_role,
+                      message, message_type, is_pinned, created_at
+            """,
+            (
+                stream_id,
+                current_user["id"],
+                current_user["name"],
+                current_user["role"],
+                text,
+                msg_type,
+            )
+        )
+        saved = dict(cursor.fetchone())
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    await realtime_manager.broadcast(
+        f"stream:{stream_id}",
+        {"type": "chat_message", "data": saved},
+    )
+    return {"message": "Message sent", "chat_message": to_json_safe(saved)}
+
+
+@app.post("/api/streams/{stream_id}/pin")
+async def pin_stream_message(
+    stream_id: int,
+    payload: StreamPinUpdate,
+    current_seller: dict = Depends(get_current_seller)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            "SELECT id FROM live_streams WHERE id = %s AND seller_id = %s",
+            (stream_id, current_seller["id"])
+        )
+        if cursor.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Stream not found")
+
+        pinned_text = payload.pinned_message.strip()
+
+        cursor.execute(
+            "UPDATE stream_messages SET is_pinned = FALSE WHERE stream_id = %s",
+            (stream_id,)
+        )
+
+        if payload.message_id is not None:
+            cursor.execute(
+                """
+                UPDATE stream_messages
+                SET is_pinned = TRUE
+                WHERE id = %s AND stream_id = %s
+                RETURNING sender_name, message
+                """,
+                (payload.message_id, stream_id)
+            )
+            msg_row = cursor.fetchone()
+            if msg_row and not pinned_text:
+                pinned_text = f"{msg_row['sender_name']}: {msg_row['message']}"
+
+        cursor.execute(
+            "UPDATE live_streams SET pinned_message = %s WHERE id = %s",
+            (pinned_text, stream_id)
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    await realtime_manager.broadcast(
+        f"stream:{stream_id}",
+        {"type": "pinned_updated", "pinned_message": pinned_text},
+    )
+    return {"message": "Pinned message updated", "pinned_message": pinned_text}
+
+
+# =================================
+# WEBSOCKET ENDPOINTS (REAL-TIME)
+# =================================
+
+ALLOWED_REACTIONS = {"❤️", "🔥", "👏", "⚡", "🎉", "😍"}
+
+
+def update_stream_viewer_stats(stream_id: int, active_count: int) -> None:
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            UPDATE live_streams
+            SET viewer_count = %s,
+                peak_viewers = GREATEST(peak_viewers, %s)
+            WHERE id = %s
+            """,
+            (active_count, active_count, stream_id),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+    finally:
+        conn.close()
+
+
+@app.websocket("/ws/auctions")
+async def ws_auctions_lobby(websocket: WebSocket):
+    client_id = await realtime_manager.connect("auctions_lobby", websocket)
+    try:
+        await realtime_manager.send_to_client(
+            "auctions_lobby",
+            client_id,
+            {"type": "connected", "room": "auctions_lobby"},
+        )
+        while True:
+            raw = await websocket.receive_text()
+            if raw == "ping":
+                await websocket.send_text(json.dumps({"type": "pong"}))
+    except WebSocketDisconnect:
+        realtime_manager.disconnect("auctions_lobby", client_id)
+
+
+@app.websocket("/ws/auctions/{auction_id}")
+async def ws_auction_room(websocket: WebSocket, auction_id: int):
+    room = f"auction:{auction_id}"
+    client_id = await realtime_manager.connect(room, websocket)
+    try:
+        await realtime_manager.send_to_client(
+            room,
+            client_id,
+            {
+                "type": "connected",
+                "room": room,
+                "auction_id": auction_id,
+                "watcher_count": realtime_manager.get_room_count(room),
+            },
+        )
+        while True:
+            raw = await websocket.receive_text()
+            if raw == "ping":
+                await websocket.send_text(json.dumps({"type": "pong"}))
+    except WebSocketDisconnect:
+        realtime_manager.disconnect(room, client_id)
+
+
+@app.websocket("/ws/orders")
+async def ws_orders_updates(
+    websocket: WebSocket,
+    token: str = Query(default=""),
+):
+    user = await asyncio.to_thread(decode_user_from_token, token)
+    if user is None:
+        await websocket.close(code=4001)
+        return
+
+    room = f"orders_buyer:{user['id']}"
+    client_id = await realtime_manager.connect(room, websocket, user=user)
+    try:
+        await realtime_manager.send_to_client(
+            room,
+            client_id,
+            {"type": "connected", "room": room, "user_id": user["id"]},
+        )
+        while True:
+            raw = await websocket.receive_text()
+            if raw == "ping":
+                await websocket.send_text(json.dumps({"type": "pong"}))
+    except WebSocketDisconnect:
+        realtime_manager.disconnect(room, client_id)
+
+
+def _fetch_stream_meta_for_ws(stream_id: int, token: str):
+    user = decode_user_from_token(token) if token else None
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            "SELECT id, seller_id, status, stream_mode FROM live_streams WHERE id = %s",
+            (stream_id,)
+        )
+        stream = cursor.fetchone()
+        return user, (dict(stream) if stream else None)
+    finally:
+        conn.close()
+
+
+@app.websocket("/ws/streams/{stream_id}")
+async def ws_live_stream(
+    websocket: WebSocket,
+    stream_id: int,
+    token: str = Query(default=""),
+):
+    user, stream = await asyncio.to_thread(_fetch_stream_meta_for_ws, stream_id, token)
+
+    if stream is None:
+        await websocket.close(code=4004)
+        return
+
+    is_host = bool(user and user["role"] == "seller" and user["id"] == stream["seller_id"])
+    room = f"stream:{stream_id}"
+    client_id = await realtime_manager.connect(room, websocket, user=user, is_host=is_host)
+
+    active_count = realtime_manager.get_stream_viewer_count(stream_id)
+    await asyncio.to_thread(update_stream_viewer_stats, stream_id, active_count)
+    host_info = realtime_manager.get_stream_host(stream_id)
+
+    await realtime_manager.send_to_client(
+        room,
+        client_id,
+        {
+            "type": "connected",
+            "client_id": client_id,
+            "stream_id": stream_id,
+            "is_host": is_host,
+            "viewer_count": active_count,
+            "broadcaster_online": host_info is not None,
+            "stream_mode": host_info["stream_mode"] if host_info else stream["stream_mode"],
+        },
+    )
+
+    await realtime_manager.broadcast(
+        room,
+        {"type": "viewer_count", "viewer_count": active_count},
+        exclude_client_id=client_id,
+    )
+
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            if raw == "ping":
+                await websocket.send_text(json.dumps({"type": "pong"}))
+                continue
+
+            try:
+                msg = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+
+            msg_type = msg.get("type")
+
+            if msg_type == "broadcaster_ready" and is_host:
+                mode = msg.get("stream_mode", "showcase")
+                if mode not in ("camera", "screen", "showcase"):
+                    mode = "showcase"
+                realtime_manager.set_stream_host(stream_id, client_id, stream_mode=mode)
+
+                conn = get_connection()
+                cursor = conn.cursor()
+                try:
+                    cursor.execute(
+                        """
+                        UPDATE live_streams
+                        SET status = 'Live',
+                            stream_mode = %s,
+                            started_at = COALESCE(started_at, CURRENT_TIMESTAMP),
+                            ended_at = NULL
+                        WHERE id = %s
+                        """,
+                        (mode, stream_id),
+                    )
+                    conn.commit()
+                finally:
+                    conn.close()
+
+                await realtime_manager.broadcast(
+                    room,
+                    {
+                        "type": "broadcaster_status",
+                        "broadcaster_online": True,
+                        "stream_mode": mode,
+                        "host_id": client_id,
+                    },
+                )
+
+            elif msg_type == "broadcaster_stopped" and is_host:
+                realtime_manager.set_stream_host(stream_id, None)
+                await realtime_manager.broadcast(
+                    room,
+                    {"type": "broadcaster_status", "broadcaster_online": False},
+                )
+
+            elif msg_type == "rtc_join":
+                host_info = realtime_manager.get_stream_host(stream_id)
+                if host_info and host_info["host_client_id"] != client_id:
+                    await realtime_manager.send_to_client(
+                        room,
+                        host_info["host_client_id"],
+                        {"type": "rtc_viewer_joined", "viewer_id": client_id},
+                    )
+
+            elif msg_type in ("rtc_offer", "rtc_answer", "rtc_ice_candidate"):
+                target_id = msg.get("target_id")
+                if target_id:
+                    forward = {
+                        "type": msg_type,
+                        "from_id": client_id,
+                    }
+                    if "sdp" in msg:
+                        forward["sdp"] = msg["sdp"]
+                    if "candidate" in msg:
+                        forward["candidate"] = msg["candidate"]
+                    await realtime_manager.send_to_client(room, target_id, forward)
+
+            elif msg_type == "reaction":
+                emoji = msg.get("emoji", "❤️")
+                if emoji not in ALLOWED_REACTIONS:
+                    emoji = "❤️"
+                sender_name = user["name"] if user else "Viewer"
+                await realtime_manager.broadcast(
+                    room,
+                    {
+                        "type": "reaction",
+                        "emoji": emoji,
+                        "sender_name": sender_name,
+                    },
+                )
+
+            elif msg_type == "chat":
+                if not user:
+                    await realtime_manager.send_to_client(
+                        room,
+                        client_id,
+                        {"type": "error", "detail": "Please login to send chat messages"},
+                    )
+                    continue
+
+                text = str(msg.get("message", "")).strip()
+                if not text or len(text) > 500:
+                    continue
+                chat_kind = msg.get("message_type", "chat")
+                if chat_kind not in ("chat", "question"):
+                    chat_kind = "chat"
+
+                conn = get_connection()
+                cursor = conn.cursor()
+                try:
+                    cursor.execute(
+                        """
+                        INSERT INTO stream_messages
+                        (stream_id, user_id, sender_name, sender_role, message, message_type)
+                        VALUES (%s, %s, %s, %s, %s, %s)
+                        RETURNING id, stream_id, user_id, sender_name, sender_role,
+                                  message, message_type, is_pinned, created_at
+                        """,
+                        (
+                            stream_id,
+                            user["id"],
+                            user["name"],
+                            user["role"],
+                            text,
+                            chat_kind,
+                        ),
+                    )
+                    saved = dict(cursor.fetchone())
+                    conn.commit()
+                finally:
+                    conn.close()
+
+                await realtime_manager.broadcast(
+                    room,
+                    {"type": "chat_message", "data": saved},
+                )
+
+    except WebSocketDisconnect:
+        host_info = realtime_manager.get_stream_host(stream_id)
+        was_host = host_info and host_info["host_client_id"] == client_id
+        realtime_manager.disconnect(room, client_id)
+        if was_host:
+            realtime_manager.set_stream_host(stream_id, None)
+            await realtime_manager.broadcast(
+                room,
+                {"type": "broadcaster_status", "broadcaster_online": False},
+            )
+        remaining = realtime_manager.get_stream_viewer_count(stream_id)
+        update_stream_viewer_stats(stream_id, remaining)
+        await realtime_manager.broadcast(
+            room,
+            {"type": "viewer_count", "viewer_count": remaining},
+        )
 
 
 # =================================

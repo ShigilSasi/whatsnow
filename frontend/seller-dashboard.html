@@ -4,84 +4,142 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Seller Dashboard - What'sNow</title>
+    <title>Seller Studio - What'sNow</title>
     <link rel="stylesheet" href="/css/style.css">
 </head>
 
 <body>
 
-    <!-- NAVIGATION -->
     <header class="navbar">
         <div class="logo">What's<span>Now</span></div>
 
         <nav>
             <a href="/">Visit Store</a>
+            <a href="/auctions.html">🔨 Auctions</a>
             <button class="login-btn" onclick="logout()">Logout</button>
         </nav>
     </header>
 
-
-    <!-- DASHBOARD -->
     <main class="seller-dashboard">
 
         <section class="seller-welcome">
             <div>
-                <h1>Seller Dashboard</h1>
-                <p>Manage your products, auctions and store.</p>
+                <h1>Seller Studio</h1>
+                <p>Broadcast live shows, manage products, run real-time auctions, and ship orders.</p>
             </div>
         </section>
 
-
-        <!-- SELLER DETAILS -->
         <section class="seller-profile">
             <h2>Welcome, <span id="sellerName">Seller</span>!</h2>
             <p id="sellerEmail"></p>
         </section>
 
-
         <!-- STATISTICS -->
         <section class="seller-stats">
-
             <div class="stat-card">
                 <h3>Total Products</h3>
                 <p id="totalProducts">0</p>
             </div>
-
             <div class="stat-card">
                 <h3>Total Auctions</h3>
                 <p id="totalAuctions">0</p>
             </div>
-
             <div class="stat-card">
-                <h3>Store Status</h3>
-                <p>Active</p>
+                <h3>Live Shows</h3>
+                <p id="totalStreams">0</p>
             </div>
-
+            <div class="stat-card">
+                <h3>Customer Orders</h3>
+                <p id="totalSellerOrders">0</p>
+            </div>
         </section>
 
-
-        <!-- ADD PRODUCT -->
+        <!-- GO LIVE / CREATE LIVE STREAM -->
         <section class="seller-section">
+            <h2>🎥 Go Live — Broadcast Studio</h2>
 
-            <h2>Add New Product</h2>
+            <form id="streamForm">
+                <input
+                    type="text"
+                    id="streamTitle"
+                    placeholder="Show Title (e.g., Friday Sneaker & Tech Drop)"
+                    required
+                >
 
-            <form id="productForm">
+                <textarea
+                    id="streamDescription"
+                    placeholder="Describe what you're showcasing today..."
+                ></textarea>
+
+                <div class="seller-two-col">
+                    <select id="streamCategory">
+                        <option value="Electronics">Electronics</option>
+                        <option value="Fashion">Fashion</option>
+                        <option value="Beauty">Beauty</option>
+                        <option value="Home">Home</option>
+                        <option value="Collectibles">Collectibles</option>
+                        <option value="Sports">Sports</option>
+                        <option value="General">General</option>
+                    </select>
+
+                    <select id="streamMode">
+                        <option value="camera">📹 Camera + Mic (WebRTC)</option>
+                        <option value="showcase">✨ Interactive Product Showcase</option>
+                        <option value="screen">🖥️ Screen Share</option>
+                    </select>
+                </div>
+
+                <div class="seller-two-col">
+                    <select id="streamFeaturedProduct">
+                        <option value="">Featured Product (Optional)</option>
+                    </select>
+
+                    <select id="streamLinkedAuction">
+                        <option value="">Link Live Auction (Optional)</option>
+                    </select>
+                </div>
 
                 <input
                     type="text"
-                    id="productName"
-                    placeholder="Product Name"
-                    required
+                    id="streamThumbnail"
+                    placeholder="Thumbnail Emoji or Image URL (e.g. 🎥)"
+                    value="🎥"
                 >
 
-                <input
-                    type="number"
-                    id="productPrice"
-                    placeholder="Price"
-                    min="0.01"
-                    step="0.01"
-                    required
-                >
+                <label class="checkbox-inline">
+                    <input type="checkbox" id="streamGoLiveNow" checked>
+                    <span>Start live immediately and open Broadcast Studio</span>
+                </label>
+
+                <button type="submit">🚀 Launch Live Show</button>
+                <p id="streamMessage"></p>
+            </form>
+
+            <h3 class="sub-heading">My Live Shows</h3>
+            <div id="sellerStreamList" class="seller-cards-grid">
+                Loading live shows...
+            </div>
+        </section>
+
+        <!-- ORDERS & SHIPPING MANAGEMENT -->
+        <section class="seller-section">
+            <div class="section-heading-row">
+                <h2>📦 Orders &amp; Shipping Updates</h2>
+                <button type="button" class="refresh-btn-inline" onclick="loadSellerOrders()">↻ Refresh Orders</button>
+            </div>
+
+            <div id="sellerOrderList">
+                Loading orders...
+            </div>
+        </section>
+
+        <!-- ADD PRODUCT -->
+        <section class="seller-section">
+            <h2>Add New Product</h2>
+
+            <form id="productForm">
+                <input type="text" id="productName" placeholder="Product Name" required>
+                <input type="number" id="productPrice" placeholder="Price (₹)" min="0.01" step="0.01" required>
 
                 <select id="productCategory" required>
                     <option value="">Select Category</option>
@@ -93,124 +151,124 @@
                     <option value="Sports">Sports</option>
                 </select>
 
-                <textarea
-                    id="productDescription"
-                    placeholder="Product Description"
-                ></textarea>
-
-                <input
-                    type="text"
-                    id="productImage"
-                    placeholder="Product Image URL or Emoji (e.g. 🎧)"
-                >
-
-                <input
-                    type="number"
-                    id="productStock"
-                    placeholder="Available Stock"
-                    min="0"
-                    value="10"
-                    required
-                >
+                <textarea id="productDescription" placeholder="Product Description"></textarea>
+                <input type="text" id="productImage" placeholder="Product Image URL or Emoji (e.g. 🎧)">
+                <input type="number" id="productStock" placeholder="Available Stock" min="0" value="10" required>
 
                 <button type="submit">Add Product</button>
-
                 <p id="productMessage"></p>
-
             </form>
-
         </section>
-
 
         <!-- MY PRODUCTS -->
         <section class="seller-section">
-
             <h2>My Products</h2>
-
-            <div id="sellerProductList">
+            <div id="sellerProductList" class="seller-cards-grid">
                 Loading products...
             </div>
-
         </section>
-
 
         <!-- CREATE AUCTION -->
         <section class="seller-section">
-
             <h2>🔨 Create New Auction</h2>
 
             <form id="auctionForm">
-
-                <label for="auctionProduct">
-                    Select Product
-                </label>
-
+                <label for="auctionProduct">Select Product</label>
                 <select id="auctionProduct" required>
                     <option value="">Select one of your products</option>
                 </select>
 
+                <label for="auctionStartingPrice">Starting Bid Price (₹)</label>
+                <input type="number" id="auctionStartingPrice" placeholder="Enter starting price" min="0.01" step="0.01" required>
 
-                <label for="auctionStartingPrice">
-                    Starting Bid Price (₹)
-                </label>
+                <label for="auctionStartTime">Auction Start Time</label>
+                <input type="datetime-local" id="auctionStartTime" required>
 
-                <input
-                    type="number"
-                    id="auctionStartingPrice"
-                    placeholder="Enter starting price"
-                    min="0.01"
-                    step="0.01"
-                    required
-                >
+                <label for="auctionEndTime">Auction End Time</label>
+                <input type="datetime-local" id="auctionEndTime" required>
 
-
-                <label for="auctionStartTime">
-                    Auction Start Time
-                </label>
-
-                <input
-                    type="datetime-local"
-                    id="auctionStartTime"
-                    required
-                >
-
-
-                <label for="auctionEndTime">
-                    Auction End Time
-                </label>
-
-                <input
-                    type="datetime-local"
-                    id="auctionEndTime"
-                    required
-                >
-
-
-                <button type="submit">
-                    Create Auction
-                </button>
-
+                <button type="submit">Create Auction</button>
                 <p id="auctionMessage"></p>
-
             </form>
-
         </section>
-
 
         <!-- MY AUCTIONS -->
         <section class="seller-section">
-
             <h2>📢 My Auctions</h2>
-
-            <div id="sellerAuctionList">
+            <div id="sellerAuctionList" class="seller-cards-grid">
                 Loading auctions...
             </div>
-
         </section>
 
     </main>
 
+    <!-- EDIT PRODUCT MODAL -->
+    <div class="auction-modal" id="editProductModal">
+        <div class="auction-modal-content">
+            <button class="close-auction" onclick="closeSellerModal('editProductModal')">✕</button>
+            <h2>Edit Product</h2>
+            <form id="editProductForm" class="seller-modal-form">
+                <input type="hidden" id="editProdId">
+                <label>Name</label>
+                <input type="text" id="editProdName" required>
+                <label>Price (₹)</label>
+                <input type="number" id="editProdPrice" min="0.01" step="0.01" required>
+                <label>Stock</label>
+                <input type="number" id="editProdStock" min="0" required>
+                <label>Category</label>
+                <input type="text" id="editProdCategory" required>
+                <label>Image URL or Emoji</label>
+                <input type="text" id="editProdImage">
+                <label>Description</label>
+                <textarea id="editProdDescription"></textarea>
+                <button type="submit">Save Changes</button>
+            </form>
+        </div>
+    </div>
 
+    <!-- UPDATE SHIPPING MODAL -->
+    <div class="auction-modal" id="shippingModal">
+        <div class="auction-modal-content">
+            <button class="close-auction" onclick="closeSellerModal('shippingModal')">✕</button>
+            <h2>Update Shipping &amp; Delivery</h2>
+            <p class="muted-text" id="shipOrderSubtitle"></p>
+            <form id="shippingForm" class="seller-modal-form">
+                <input type="hidden" id="shipOrderId">
+                <label>Delivery Status</label>
+                <select id="shipStatus" required>
+                    <option value="Pending">Pending</option>
+                    <option value="Confirmed">Confirmed</option>
+                    <option value="Packed">Packed</option>
+                    <option value="Shipped">Shipped</option>
+                    <option value="Out for Delivery">Out for Delivery</option>
+                    <option value="Delivered">Delivered</option>
+                    <option value="Cancelled">Cancelled</option>
+                </select>
+                <label>Carrier / Courier</label>
+                <input type="text" id="shipCarrier" placeholder="e.g., BlueDart, Delhivery, DTDC">
+                <label>Tracking Number</label>
+                <input type="text" id="shipTracking" placeholder="e.g., BD948271004IN">
+                <label>Estimated Delivery</label>
+                <input type="datetime-local" id="shipEstimated">
+                <label>Current Hub / Location</label>
+                <input type="text" id="shipLocation" placeholder="e.g., Bengaluru Hub">
+                <label>Update Note</label>
+                <textarea id="shipNote" placeholder="e.g., Handed over to courier partner"></textarea>
+                <button type="submit">Save &amp; Notify Buyer</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- BID HISTORY MODAL -->
+    <div class="auction-modal" id="sellerBidsModal">
+        <div class="auction-modal-content">
+            <button class="close-auction" onclick="closeSellerModal('sellerBidsModal')">✕</button>
+            <h2>Auction Bid History</h2>
+            <div id="sellerBidsList" class="modal-bid-history" style="margin-top:15px;"></div>
+        </div>
+    </div>
+
+    <script src="/js/common.js"></script>
     <script src="/js/seller.js"></script>
 
 </body>

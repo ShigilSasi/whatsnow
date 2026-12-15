@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Room - What'sNow</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+
+<body>
+
+    <header class="navbar">
+        <div class="logo">What's<span>Now</span></div>
+
+        <nav>
+            <a href="/">Home</a>
+            <a href="/#live">Live Shows</a>
+            <a href="/auctions.html">🔨 Auctions</a>
+            <a href="/login.html" class="login-btn">Login</a>
+        </nav>
+
+        <button class="cart-btn" onclick="window.location.href='/cart.html'">
+            🛒 Cart (<span id="cartCount">0</span>)
+        </button>
+    </header>
+
+    <main class="live-page-container">
+
+        <div class="live-page-topbar">
+            <a href="/" class="back-pill">← Back to Shows</a>
+            <div class="live-topbar-meta">
+                <span class="ws-status-pill" id="wsStatusPill">🟡 Connecting...</span>
+                <span class="viewer-pill" id="viewerCountPill">👁️ <span id="liveViewerCount">0</span> watching</span>
+            </div>
+        </div>
+
+        <div id="liveRoomError" class="auction-empty" style="display:none;"></div>
+
+        <div class="live-studio-grid" id="liveRoomShell">
+
+            <!-- LEFT COLUMN: VIDEO STAGE + PRODUCT + AUCTION + HOST STUDIO -->
+            <div class="live-stage-column">
+
+                <div class="live-video-stage" id="liveVideoStage">
+                    <video id="streamVideo" autoplay playsinline muted></video>
+                    <canvas id="showcaseCanvas" width="960" height="540" style="display:none;"></canvas>
+
+                    <div class="live-stage-fallback" id="stageFallback">
+                        <div class="stage-fallback-emoji" id="stageEmoji">🎥</div>
+                        <h2 id="stageTitle">Loading Live Stream...</h2>
+                        <p id="stageDescription">Connecting to broadcast room...</p>
+                    </div>
+
+                    <div class="stage-top-badges">
+                        <span class="live-badge-pill" id="streamStatusBadge">LIVE</span>
+                        <span class="mode-badge-pill" id="streamModeBadge">Showcase</span>
+                    </div>
+
+                    <div class="stage-bottom-info">
+                        <div>
+                            <strong id="hostSellerName">Host</strong>
+                            <span class="stage-category" id="streamCategory">General</span>
+                        </div>
+                        <button class="sound-toggle-btn" id="toggleMuteBtn" style="display:none;" onclick="toggleViewerAudio()">
+                            🔇 Unmute
+                        </button>
+                    </div>
+
+                    <div class="floating-reactions-layer" id="floatingReactions"></div>
+                </div>
+
+                <!-- REACTION BAR -->
+                <div class="reaction-bar">
+                    <span class="reaction-label">React live:</span>
+                    <div class="reaction-buttons">
+                        <button type="button" onclick="sendReaction('❤️')">❤️</button>
+                        <button type="button" onclick="sendReaction('🔥')">🔥</button>
+                        <button type="button" onclick="sendReaction('👏')">👏</button>
+                        <button type="button" onclick="sendReaction('⚡')">⚡</button>
+                        <button type="button" onclick="sendReaction('🎉')">🎉</button>
+                        <button type="button" onclick="sendReaction('😍')">😍</button>
+                    </div>
+                    <span class="reaction-counter" id="reactionTotal">0 reactions</span>
+                </div>
+
+                <!-- HOST BROADCAST STUDIO (VISIBLE ONLY TO STREAM SELLER) -->
+                <section class="host-studio-panel" id="hostStudioPanel" style="display:none;">
+                    <div class="host-studio-header">
+                        <h3>🎬 Seller Broadcast Studio</h3>
+                        <span class="host-broadcast-state" id="hostBroadcastState">Off Air</span>
+                    </div>
+
+                    <div class="host-controls-row">
+                        <button type="button" class="studio-btn primary" onclick="startCameraBroadcast()">
+                            📹 Camera Live
+                        </button>
+                        <button type="button" class="studio-btn" onclick="startScreenBroadcast()">
+                            🖥️ Share Screen
+                        </button>
+                        <button type="button" class="studio-btn" onclick="startShowcaseBroadcast()">
+                            ✨ Showcase Stream
+                        </button>
+                        <button type="button" class="studio-btn warn" id="stopBroadcastBtn" onclick="stopBroadcast()" style="display:none;">
+                            ⏹️ Stop Feed
+                        </button>
+                        <button type="button" class="studio-btn danger" id="endStreamBtn" onclick="endLiveStream()">
+                            🔴 End Show
+                        </button>
+                    </div>
+
+                    <div class="host-merch-grid">
+                        <div class="host-merch-box">
+                            <label for="hostProductSelect">Switch Featured Product</label>
+                            <div class="inline-control">
+                                <select id="hostProductSelect">
+                                    <option value="">Select product...</option>
+                                </select>
+                                <button type="button" onclick="updateFeaturedItem()">Spotlight</button>
+                            </div>
+                        </div>
+
+                        <div class="host-merch-box">
+                            <label for="hostAuctionSelect">Link Live Auction</label>
+                            <div class="inline-control">
+                                <select id="hostAuctionSelect">
+                                    <option value="">No linked auction</option>
+                                </select>
+                                <button type="button" onclick="updateFeaturedItem()">Link</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="host-pin-box">
+                        <label for="hostPinInput">Pin Announcement</label>
+                        <div class="inline-control">
+                            <input type="text" id="hostPinInput" placeholder="Pin a deal, promo code, or note for viewers...">
+                            <button type="button" onclick="pinCustomMessage()">📌 Pin</button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- FEATURED PRODUCT & LIVE AUCTION CARDS -->
+                <div class="live-commerce-grid">
+
+                    <section class="live-featured-card" id="featuredProductCard">
+                        <div class="card-section-header">
+                            <h3>🔥 Featured Product</h3>
+                            <span class="stock-pill" id="featuredStockPill">—</span>
+                        </div>
+                        <div class="featured-product-body" id="featuredProductBody">
+                            <p class="muted-text">No product featured yet.</p>
+                        </div>
+                    </section>
+
+                    <section class="live-auction-card" id="liveAuctionCard" style="display:none;">
+                        <div class="card-section-header">
+                            <h3>🔨 Live Stream Auction</h3>
+                            <span class="countdown-pill" id="streamAuctionCountdown">—</span>
+                        </div>
+
+                        <div class="live-auction-price-row">
+                            <div>
+                                <span class="muted-text">Current Bid</span>
+                                <div class="live-bid-amount" id="streamAuctionBid">₹0</div>
+                            </div>
+                            <div class="bid-stats-right">
+                                <span id="streamAuctionBidCount">0 bids</span>
+                                <span id="streamAuctionLastBidder" class="muted-text"></span>
+                            </div>
+                        </div>
+
+                        <div id="streamAuctionControls">
+                            <div class="quick-bid-row">
+                                <button type="button" onclick="submitStreamQuickBid(100)">+₹100</button>
+                                <button type="button" onclick="submitStreamQuickBid(250)">+₹250</button>
+                                <button type="button" onclick="submitStreamQuickBid(500)">+₹500</button>
+                            </div>
+                            <div class="inline-control">
+                                <input type="number" id="streamCustomBidInput" placeholder="Custom bid ₹" min="1">
+                                <button type="button" onclick="submitStreamCustomBid()">Place Bid</button>
+                            </div>
+                            <p class="bid-feedback" id="streamBidFeedback"></p>
+                        </div>
+                    </section>
+
+                </div>
+
+            </div>
+
+            <!-- RIGHT COLUMN: LIVE VIEWER CHAT & Q&A -->
+            <aside class="live-chat-panel">
+                <div class="live-chat-header">
+                    <h3>💬 Live Viewer Chat</h3>
+                    <span class="muted-text">Real-time Q&amp;A</span>
+                </div>
+
+                <div class="pinned-banner" id="pinnedBanner" style="display:none;">
+                    <span>📌</span>
+                    <p id="pinnedBannerText"></p>
+                </div>
+
+                <div class="live-chat-messages" id="liveChatMessages">
+                    <p class="muted-text">Loading chat...</p>
+                </div>
+
+                <form class="live-chat-form" id="liveChatForm">
+                    <div class="chat-mode-row">
+                        <label class="question-toggle">
+                            <input type="checkbox" id="askQuestionToggle">
+                            <span>❓ Tag as Question for Seller</span>
+                        </label>
+                    </div>
+                    <div class="chat-input-row">
+                        <input
+                            type="text"
+                            id="liveChatInput"
+                            placeholder="Say something or ask a question..."
+                            maxlength="500"
+                            autocomplete="off"
+                        >
+                        <button type="submit">Send</button>
+                    </div>
+                </form>
+            </aside>
+
+        </div>
+
+    </main>
+
+    <script src="/js/common.js"></script>
+    <script src="/js/live.js"></script>
+
+</body>
+
+</html>

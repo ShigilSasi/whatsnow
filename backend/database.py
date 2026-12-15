@@ -111,6 +111,100 @@ def initialize_database():
                 ON public.bids(auction_id)
             """)
 
+            # Shipping & delivery columns on orders
+            cursor.execute("""
+                ALTER TABLE public.orders
+                ADD COLUMN IF NOT EXISTS tracking_number TEXT,
+                ADD COLUMN IF NOT EXISTS carrier TEXT,
+                ADD COLUMN IF NOT EXISTS estimated_delivery TIMESTAMPTZ,
+                ADD COLUMN IF NOT EXISTS shipping_notes TEXT,
+                ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                ADD COLUMN IF NOT EXISTS auction_id BIGINT
+            """)
+
+            # Order tracking timeline events
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS public.order_tracking_events (
+                    id BIGSERIAL PRIMARY KEY,
+                    order_id BIGINT NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
+                    status TEXT NOT NULL,
+                    location TEXT DEFAULT '',
+                    note TEXT DEFAULT '',
+                    updated_by BIGINT REFERENCES public.users(id) ON DELETE SET NULL,
+                    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_order_tracking_order_id
+                ON public.order_tracking_events(order_id)
+            """)
+
+            # Backfill initial tracking event for existing orders without events
+            cursor.execute("""
+                INSERT INTO public.order_tracking_events
+                    (order_id, status, location, note, created_at)
+                SELECT
+                    o.id,
+                    COALESCE(o.status, 'Pending'),
+                    COALESCE(o.city, ''),
+                    'Order placed',
+                    COALESCE(o.created_at, CURRENT_TIMESTAMP)
+                FROM public.orders o
+                WHERE NOT EXISTS (
+                    SELECT 1
+                    FROM public.order_tracking_events e
+                    WHERE e.order_id = o.id
+                )
+            """)
+
+            # Live streams table
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS public.live_streams (
+                    id BIGSERIAL PRIMARY KEY,
+                    seller_id BIGINT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+                    title TEXT NOT NULL,
+                    description TEXT DEFAULT '',
+                    category TEXT NOT NULL DEFAULT 'General',
+                    thumbnail TEXT DEFAULT '🎥',
+                    featured_product_id BIGINT REFERENCES public.products(id) ON DELETE SET NULL,
+                    auction_id BIGINT REFERENCES public.auctions(id) ON DELETE SET NULL,
+                    status TEXT NOT NULL DEFAULT 'Scheduled',
+                    viewer_count INTEGER NOT NULL DEFAULT 0,
+                    peak_viewers INTEGER NOT NULL DEFAULT 0,
+                    pinned_message TEXT DEFAULT '',
+                    stream_mode TEXT NOT NULL DEFAULT 'showcase',
+                    started_at TIMESTAMPTZ,
+                    ended_at TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_live_streams_status
+                ON public.live_streams(status)
+            """)
+
+            # Live stream chat / interaction messages
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS public.stream_messages (
+                    id BIGSERIAL PRIMARY KEY,
+                    stream_id BIGINT NOT NULL REFERENCES public.live_streams(id) ON DELETE CASCADE,
+                    user_id BIGINT REFERENCES public.users(id) ON DELETE SET NULL,
+                    sender_name TEXT NOT NULL,
+                    sender_role TEXT NOT NULL DEFAULT 'buyer',
+                    message TEXT NOT NULL,
+                    message_type TEXT NOT NULL DEFAULT 'chat',
+                    is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+                    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_stream_messages_stream_id
+                ON public.stream_messages(stream_id)
+            """)
+
             # Insert sample products if the table is empty
 
             cursor.execute("""
@@ -161,6 +255,62 @@ def initialize_database():
                     (name, price, category, description, image, stock)
                     VALUES (%s, %s, %s, %s, %s, %s)
                 """, products)
+
+            # Seed sample live streams if empty and a seller exists
+            cursor.execute("SELECT COUNT(*) FROM public.live_streams")
+            stream_count = cursor.fetchone()[0]
+
+            if stream_count == 0:
+                cursor.execute(
+                    "SELECT id, name FROM public.users WHERE role = 'seller' ORDER BY id LIMIT 1"
+                )
+                seller = cursor.fetchone()
+
+                if seller:
+                    cursor.execute(
+                        """
+                        SELECT id, name, category, image
+                        FROM public.products
+                        WHERE stock > 0
+                        ORDER BY id ASC
+                        LIMIT 3
+                        """
+                    )
+                    sample_products = cursor.fetchall()
+
+                    if sample_products:
+                        first = sample_products[0]
+                        second = sample_products[1] if len(sample_products) > 1 else first
+
+                        cursor.execute(
+                            """
+                            INSERT INTO public.live_streams (
+                                seller_id, title, description, category, thumbnail,
+                                featured_product_id, status, viewer_count, peak_viewers,
+                                pinned_message, stream_mode, started_at
+                            )
+                            VALUES
+                                (%s, %s, %s, %s, %s, %s, 'Live', 1, 1, %s, 'showcase', CURRENT_TIMESTAMP),
+                                (%s, %s, %s, %s, %s, %s, 'Live', 1, 1, %s, 'showcase', CURRENT_TIMESTAMP)
+                            RETURNING id
+                            """,
+                            (
+                                seller["id"],
+                                "Tech & Gadgets Live Showcase",
+                                "Live demo, Q&A, and instant drops on trending electronics!",
+                                first["category"] or "Electronics",
+                                first["image"] or "🎧",
+                                first["id"],
+                                f"Welcome! Ask questions about {first['name']} or tap Add to Cart!",
+                                seller["id"],
+                                "Flash Drops & Style Show",
+                                "Interactive live shopping session with live chat & instant checkout.",
+                                second["category"] or "Fashion",
+                                second["image"] or "⌚",
+                                second["id"],
+                                f"Now featuring {second['name']} — drop a reaction!",
+                            ),
+                        )
 
         conn.commit()
 

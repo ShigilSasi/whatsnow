@@ -4,28 +4,40 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>My Orders | What'sNow</title>
-
+    <title>My Orders &amp; Delivery Tracking | What'sNow</title>
     <link rel="stylesheet" href="/css/style.css">
 </head>
 
 <body>
 
     <header class="navbar">
-        <h2>What'sNow</h2>
+        <div class="logo">What's<span>Now</span></div>
 
         <nav>
-            <a href="/index.html">Home</a>
-            <a href="/cart.html">Cart</a>
+            <a href="/">Home</a>
+            <a href="/#live">Live</a>
+            <a href="/auctions.html">🔨 Auctions</a>
+            <a href="/my-orders.html">📦 My Orders</a>
+            <a href="/login.html" class="login-btn">Login</a>
         </nav>
+
+        <button class="cart-btn" onclick="window.location.href='/cart.html'">
+            🛒 Cart (<span id="cartCount">0</span>)
+        </button>
     </header>
 
     <main class="orders-container">
 
-        <h1>My Orders</h1>
-
-        <p>Track your purchases and order history.</p>
+        <div class="orders-topbar">
+            <div>
+                <h1>📦 My Orders &amp; Delivery Tracking</h1>
+                <p>Track purchases, shipping carriers, and live delivery milestones in real time.</p>
+            </div>
+            <div class="auction-toolbar-right">
+                <span class="ws-status-pill" id="ordersWsStatus">🟡 Connecting...</span>
+                <button class="refresh-btn" onclick="loadMyOrders()">↻ Refresh</button>
+            </div>
+        </div>
 
         <div id="ordersMessage"></div>
 
@@ -33,6 +45,7 @@
 
     </main>
 
+    <script src="/js/common.js"></script>
     <script src="/js/my-orders.js"></script>
 
 </body>

@@ -75,37 +75,16 @@
     <!-- LIVE SHOPPING -->
     <section class="section" id="live">
 
-        <div class="section-heading">
-            <h2>🔴 Live Shopping</h2>
-            <p>Watch sellers showcase products in real time.</p>
+        <div class="section-heading section-heading-row">
+            <div>
+                <h2>🔴 Live Shopping</h2>
+                <p>Watch sellers showcase products, react, chat, and bid in real time.</p>
+            </div>
+            <button class="refresh-btn-inline" onclick="loadLiveStreams()">↻ Refresh Shows</button>
         </div>
 
-        <div class="live-grid">
-
-            <div class="live-card">
-                <div class="live-image">👟</div>
-                <span class="live-label">LIVE NOW</span>
-                <h3>Sneaker Collection</h3>
-                <p>2.4K viewers</p>
-                <button onclick="joinLive('Sneaker Collection')">Join Live</button>
-            </div>
-
-            <div class="live-card">
-                <div class="live-image">💄</div>
-                <span class="live-label">LIVE NOW</span>
-                <h3>Beauty Essentials</h3>
-                <p>1.8K viewers</p>
-                <button onclick="joinLive('Beauty Essentials')">Join Live</button>
-            </div>
-
-            <div class="live-card">
-                <div class="live-image">⌚</div>
-                <span class="live-label">LIVE NOW</span>
-                <h3>Luxury Watches</h3>
-                <p>950 viewers</p>
-                <button onclick="joinLive('Luxury Watches')">Join Live</button>
-            </div>
-
+        <div class="live-grid" id="liveGrid">
+            <p>Loading live shows...</p>
         </div>
 
     </section>
@@ -149,7 +128,7 @@
                         <p>₹2,499</p>
                     </div>
 
-                    <button onclick="addToCart('Wireless Headphones', 2499)">
+                    <button onclick="shopFeaturedVideoProduct('Wireless Headphones', 2499)">
                         Shop Now
                     </button>
                 </div>
@@ -185,7 +164,7 @@
                         <p>₹2,999</p>
                     </div>
 
-                    <button onclick="addToCart('Running Shoes', 2999)">
+                    <button onclick="shopFeaturedVideoProduct('Running Shoes', 2999)">
                         Shop Now
                     </button>
                 </div>
@@ -221,7 +200,7 @@
                         <p>₹19,999</p>
                     </div>
 
-                    <button onclick="addToCart('Smartphone', 19999)">
+                    <button onclick="shopFeaturedVideoProduct('Smartphone', 19999)">
                         Shop Now
                     </button>
                 </div>
@@ -350,6 +329,7 @@
 
 
     <!-- JAVASCRIPT -->
+    <script src="/js/common.js"></script>
     <script src="/js/app.js"></script>
 
 </body>

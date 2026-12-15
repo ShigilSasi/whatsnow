@@ -122,6 +122,15 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def add_static_no_cache_header(request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path == "/" or path.endswith((".html", ".css", ".js")):
+        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return response
+
+
 # =================================
 # PASSWORD HASHING
 # =================================

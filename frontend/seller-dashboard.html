@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Seller Studio - What'sNow</title>
-    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/style.css?v=2">
 </head>
 
 <body>
@@ -203,7 +203,7 @@
     </main>
 
     <!-- EDIT PRODUCT MODAL -->
-    <div class="auction-modal" id="editProductModal">
+    <div class="auction-modal" id="editProductModal" style="display:none;">
         <div class="auction-modal-content">
             <button class="close-auction" onclick="closeSellerModal('editProductModal')">✕</button>
             <h2>Edit Product</h2>
@@ -227,7 +227,7 @@
     </div>
 
     <!-- UPDATE SHIPPING MODAL -->
-    <div class="auction-modal" id="shippingModal">
+    <div class="auction-modal" id="shippingModal" style="display:none;">
         <div class="auction-modal-content">
             <button class="close-auction" onclick="closeSellerModal('shippingModal')">✕</button>
             <h2>Update Shipping &amp; Delivery</h2>
@@ -260,7 +260,7 @@
     </div>
 
     <!-- BID HISTORY MODAL -->
-    <div class="auction-modal" id="sellerBidsModal">
+    <div class="auction-modal" id="sellerBidsModal" style="display:none;">
         <div class="auction-modal-content">
             <button class="close-auction" onclick="closeSellerModal('sellerBidsModal')">✕</button>
             <h2>Auction Bid History</h2>
@@ -268,8 +268,8 @@
         </div>
     </div>
 
-    <script src="/js/common.js"></script>
-    <script src="/js/seller.js"></script>
+    <script src="/js/common.js?v=2"></script>
+    <script src="/js/seller.js?v=2"></script>
 
 </body>
 

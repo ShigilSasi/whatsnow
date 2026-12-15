@@ -73,10 +73,14 @@ function renderAuctionGrid() {
     if (!grid) return;
 
     if (!loadedAuctions || loadedAuctions.length === 0) {
+        const extraAction = currentFilter === "live_upcoming"
+            ? `<button type="button" style="margin-top:14px;" onclick="setAuctionFilter('Ended', document.querySelector('#auctionTabs [data-filter=Ended]'))">View Ended Auctions</button>`
+            : "";
         grid.innerHTML = `
-            <div class="auction-empty">
+            <div class="auction-empty" style="grid-column: 1 / -1;">
                 <h3>No auctions found</h3>
                 <p>Check another filter or come back soon for upcoming auctions.</p>
+                ${extraAction}
             </div>
         `;
         return;
@@ -108,9 +112,11 @@ function renderAuctionGrid() {
                     <span class="auction-status ${statusClass}">
                         ${statusLower === "active" ? "🔴 LIVE" : escapeHTML(auction.status)}
                     </span>
-                    <span class="countdown-badge" data-auction-timer="${auction.id}">
-                        ${computeCountdownLabel(auction)}
-                    </span>
+                    ${
+                        auction.status === "Ended"
+                            ? ""
+                            : `<span class="countdown-badge" data-auction-timer="${auction.id}">${computeCountdownLabel(auction)}</span>`
+                    }
                 </div>
 
                 <h3>${escapeHTML(auction.product_name)}</h3>

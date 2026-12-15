@@ -2,7 +2,8 @@
 // WHAT'SNOW - SHARED FRONTEND HELPERS
 // ======================================
 
-const API_URL = "/api";
+var API_URL = window.API_URL || "/api";
+window.API_URL = API_URL;
 
 function getToken() {
     return localStorage.getItem("token") || localStorage.getItem("accessToken") || "";

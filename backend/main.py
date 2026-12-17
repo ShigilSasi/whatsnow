@@ -255,6 +255,23 @@ def get_current_buyer(
 
 
 # =================================
+# ADMIN AUTHORIZATION
+# =================================
+
+def get_current_admin(
+    current_user: dict = Depends(get_current_user)
+):
+
+    if current_user["role"] != "admin":
+        raise HTTPException(
+            status_code=403,
+            detail="Only admins can access this feature"
+        )
+
+    return current_user
+
+
+# =================================
 # DATABASE INITIALIZATION
 # =================================
 
@@ -388,6 +405,10 @@ class StreamPinUpdate(BaseModel):
     message_id: int | None = None
 
 
+class SellerApplicationCreate(BaseModel):
+    categories: list[str] = Field(min_length=1)
+
+
 # =================================
 # HEALTH CHECK
 # =================================
@@ -414,10 +435,10 @@ def register_user(user: UserRegister):
             detail="Name cannot be empty"
         )
 
-    if user.role.lower() not in ["buyer", "seller"]:
+    if user.role.lower() not in ["buyer", "seller", "admin"]:
         raise HTTPException(
             status_code=400,
-            detail="Role must be buyer or seller"
+            detail="Role must be buyer, seller, or admin"
         )
 
     if len(user.password) < 8:
@@ -1639,6 +1660,54 @@ def get_my_won_auctions(
 
 
 # =================================
+# BUYER PLACED BIDS
+# =================================
+
+@app.get("/api/auctions/my-bids")
+def get_my_placed_bids(
+    current_buyer: dict = Depends(get_current_buyer)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        update_finished_auctions(cursor)
+        update_started_auctions(cursor)
+
+        cursor.execute(
+            """
+            SELECT
+                b.id AS bid_id,
+                b.amount AS my_bid_amount,
+                b.created_at AS bid_created_at,
+                a.id AS auction_id,
+                a.current_bid,
+                a.status AS auction_status,
+                a.ends_at,
+                a.winner_id,
+                p.name AS product_name,
+                p.image AS product_image,
+                p.category,
+                u.name AS seller_name
+            FROM bids b
+            JOIN auctions a ON b.auction_id = a.id
+            JOIN products p ON a.product_id = p.id
+            JOIN users u ON a.seller_id = u.id
+            WHERE b.bidder_id = %s
+            ORDER BY b.id DESC
+            LIMIT 50
+            """,
+            (current_buyer["id"],)
+        )
+        bids = [dict(row) for row in cursor.fetchall()]
+        conn.commit()
+        return {"count": len(bids), "bids": to_json_safe(bids)}
+    finally:
+        conn.close()
+
+
+# =================================
 # VIEW AUCTION BIDS - SELLER
 # =================================
 
@@ -2389,6 +2458,71 @@ def get_live_streams(status: str | None = None):
         conn.close()
 
 
+@app.get("/api/streams/saved")
+def get_saved_streams(
+    current_user: dict = Depends(get_current_user)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            """
+            SELECT ls.*, u.name AS seller_name, ss.created_at AS saved_at
+            FROM saved_streams ss
+            JOIN live_streams ls ON ss.stream_id = ls.id
+            JOIN users u ON ls.seller_id = u.id
+            WHERE ss.user_id = %s
+            ORDER BY ss.created_at DESC
+            """,
+            (current_user["id"],)
+        )
+        rows = cursor.fetchall()
+        streams = [enrich_stream_row(cursor, dict(r)) for r in rows]
+        conn.commit()
+        return {"count": len(streams), "streams": to_json_safe(streams)}
+    finally:
+        conn.close()
+
+
+@app.post("/api/streams/{stream_id}/save")
+def toggle_saved_stream(
+    stream_id: int,
+    current_user: dict = Depends(get_current_user)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("SELECT id FROM live_streams WHERE id = %s", (stream_id,))
+        if cursor.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Stream not found")
+
+        cursor.execute(
+            "SELECT 1 FROM saved_streams WHERE user_id = %s AND stream_id = %s",
+            (current_user["id"], stream_id)
+        )
+        exists = cursor.fetchone() is not None
+        if exists:
+            cursor.execute(
+                "DELETE FROM saved_streams WHERE user_id = %s AND stream_id = %s",
+                (current_user["id"], stream_id)
+            )
+            saved = False
+        else:
+            cursor.execute(
+                "INSERT INTO saved_streams (user_id, stream_id) VALUES (%s, %s)",
+                (current_user["id"], stream_id)
+            )
+            saved = True
+        conn.commit()
+        return {"saved": saved, "stream_id": stream_id}
+    finally:
+        conn.close()
+
+
 @app.get("/api/streams/my-streams")
 def get_my_streams(
     current_seller: dict = Depends(get_current_seller)
@@ -2412,6 +2546,71 @@ def get_my_streams(
         streams = [enrich_stream_row(cursor, dict(r)) for r in rows]
         conn.commit()
         return {"count": len(streams), "streams": streams}
+    finally:
+        conn.close()
+
+
+@app.get("/api/streams/saved")
+def get_saved_streams(
+    current_user: dict = Depends(get_current_user)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            """
+            SELECT ls.*, u.name AS seller_name, ss.created_at AS saved_at
+            FROM saved_streams ss
+            JOIN live_streams ls ON ss.stream_id = ls.id
+            JOIN users u ON ls.seller_id = u.id
+            WHERE ss.user_id = %s
+            ORDER BY ss.created_at DESC
+            """,
+            (current_user["id"],)
+        )
+        rows = cursor.fetchall()
+        streams = [enrich_stream_row(cursor, dict(r)) for r in rows]
+        conn.commit()
+        return {"count": len(streams), "streams": to_json_safe(streams)}
+    finally:
+        conn.close()
+
+
+@app.post("/api/streams/{stream_id}/save")
+def toggle_saved_stream(
+    stream_id: int,
+    current_user: dict = Depends(get_current_user)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute("SELECT id FROM live_streams WHERE id = %s", (stream_id,))
+        if cursor.fetchone() is None:
+            raise HTTPException(status_code=404, detail="Stream not found")
+
+        cursor.execute(
+            "SELECT 1 FROM saved_streams WHERE user_id = %s AND stream_id = %s",
+            (current_user["id"], stream_id)
+        )
+        exists = cursor.fetchone() is not None
+        if exists:
+            cursor.execute(
+                "DELETE FROM saved_streams WHERE user_id = %s AND stream_id = %s",
+                (current_user["id"], stream_id)
+            )
+            saved = False
+        else:
+            cursor.execute(
+                "INSERT INTO saved_streams (user_id, stream_id) VALUES (%s, %s)",
+                (current_user["id"], stream_id)
+            )
+            saved = True
+        conn.commit()
+        return {"saved": saved, "stream_id": stream_id}
     finally:
         conn.close()
 
@@ -3131,6 +3330,374 @@ async def ws_live_stream(
             room,
             {"type": "viewer_count", "viewer_count": remaining},
         )
+
+
+# =================================
+# SELLER ONBOARDING APPLICATION
+# =================================
+
+@app.post("/api/seller/apply")
+def apply_to_become_seller(
+    payload: SellerApplicationCreate,
+    current_user: dict = Depends(get_current_user)
+):
+
+    categories_clean = [c.strip() for c in payload.categories if c.strip()]
+    if not categories_clean:
+        raise HTTPException(status_code=400, detail="Select at least one category")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            """
+            SELECT id, status
+            FROM seller_applications
+            WHERE user_id = %s
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (current_user["id"],)
+        )
+        existing = cursor.fetchone()
+        categories_str = ", ".join(categories_clean)
+
+        if existing and existing["status"] == "Pending":
+            cursor.execute(
+                """
+                UPDATE seller_applications
+                SET categories = %s, updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s
+                RETURNING *
+                """,
+                (categories_str, existing["id"])
+            )
+        else:
+            cursor.execute(
+                """
+                INSERT INTO seller_applications (user_id, categories, status)
+                VALUES (%s, %s, 'Pending')
+                RETURNING *
+                """,
+                (current_user["id"], categories_str)
+            )
+
+        application = dict(cursor.fetchone())
+        conn.commit()
+        return {
+            "message": "Seller application submitted for admin review",
+            "application": to_json_safe(application),
+        }
+    finally:
+        conn.close()
+
+
+@app.get("/api/seller/application-status")
+def get_my_seller_application_status(
+    current_user: dict = Depends(get_current_user)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            """
+            SELECT id, categories, status, created_at, updated_at
+            FROM seller_applications
+            WHERE user_id = %s
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (current_user["id"],)
+        )
+        row = cursor.fetchone()
+        return {"application": to_json_safe(dict(row)) if row else None}
+    finally:
+        conn.close()
+
+
+# =================================
+# ADMIN MONITORING & KPI DASHBOARD
+# =================================
+
+@app.get("/api/admin/dashboard")
+def get_admin_dashboard(
+    current_admin: dict = Depends(get_current_admin)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        update_finished_auctions(cursor)
+        update_started_auctions(cursor)
+
+        cursor.execute(
+            """
+            SELECT
+                COALESCE(SUM(total_amount), 0) AS total_gmv,
+                COUNT(*) AS orders_count
+            FROM orders
+            WHERE status != 'Cancelled'
+            """
+        )
+        order_stats = dict(cursor.fetchone())
+
+        cursor.execute(
+            """
+            SELECT
+                COUNT(*) FILTER (WHERE status = 'Live') AS active_streams_count,
+                COALESCE(SUM(viewer_count) FILTER (WHERE status = 'Live'), 0) AS live_viewers_count,
+                COUNT(*) FILTER (WHERE status = 'Scheduled') AS scheduled_streams_count,
+                COUNT(*) AS total_streams_count
+            FROM live_streams
+            """
+        )
+        stream_stats = dict(cursor.fetchone())
+
+        cursor.execute(
+            """
+            SELECT
+                COUNT(*) FILTER (WHERE status = 'Active') AS active_auctions_count,
+                COUNT(*) FILTER (WHERE status = 'Ended') AS ended_auctions_count,
+                COUNT(*) AS total_auctions_count
+            FROM auctions
+            """
+        )
+        auction_stats = dict(cursor.fetchone())
+
+        cursor.execute("SELECT COUNT(*) AS total_bids_count FROM bids")
+        bid_stats = dict(cursor.fetchone())
+
+        cursor.execute(
+            """
+            SELECT
+                COUNT(*) FILTER (WHERE role = 'buyer') AS total_buyers,
+                COUNT(*) FILTER (WHERE role = 'seller') AS total_sellers,
+                COUNT(*) FILTER (WHERE role = 'admin') AS total_admins,
+                COUNT(*) AS total_users
+            FROM users
+            """
+        )
+        user_stats = dict(cursor.fetchone())
+
+        cursor.execute(
+            """
+            SELECT
+                p.category,
+                COALESCE(SUM(oi.price * oi.quantity), 0) AS revenue,
+                COUNT(DISTINCT oi.order_id) AS orders_count
+            FROM order_items oi
+            JOIN products p ON oi.product_id = p.id
+            JOIN orders o ON oi.order_id = o.id
+            WHERE o.status != 'Cancelled'
+            GROUP BY p.category
+            ORDER BY revenue DESC
+            LIMIT 8
+            """
+        )
+        revenue_by_category = [dict(r) for r in cursor.fetchall()]
+
+        cursor.execute(
+            """
+            SELECT
+                TO_CHAR(DATE_TRUNC('day', created_at), 'Mon DD') AS day,
+                DATE_TRUNC('day', created_at) AS day_sort,
+                COALESCE(SUM(total_amount), 0) AS gmv,
+                COUNT(*) AS orders_count
+            FROM orders
+            WHERE status != 'Cancelled'
+              AND created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days'
+            GROUP BY DATE_TRUNC('day', created_at)
+            ORDER BY day_sort ASC
+            """
+        )
+        daily_gmv = [
+            {"day": r["day"], "gmv": r["gmv"], "orders_count": r["orders_count"]}
+            for r in cursor.fetchall()
+        ]
+
+        cursor.execute(
+            """
+            SELECT status, COUNT(*) AS count
+            FROM auctions
+            GROUP BY status
+            ORDER BY count DESC
+            """
+        )
+        auction_status_breakdown = [dict(r) for r in cursor.fetchall()]
+
+        cursor.execute(
+            """
+            SELECT
+                ls.id,
+                ls.title,
+                ls.category,
+                ls.status,
+                ls.viewer_count,
+                ls.peak_viewers,
+                ls.stream_mode,
+                ls.started_at,
+                u.name AS seller_name
+            FROM live_streams ls
+            JOIN users u ON ls.seller_id = u.id
+            WHERE ls.status IN ('Live', 'Scheduled')
+            ORDER BY
+                CASE ls.status WHEN 'Live' THEN 0 ELSE 1 END,
+                ls.viewer_count DESC,
+                ls.id DESC
+            LIMIT 20
+            """
+        )
+        live_streams = [dict(r) for r in cursor.fetchall()]
+
+        cursor.execute(
+            """
+            SELECT id, customer_name, total_amount, status, created_at
+            FROM orders
+            ORDER BY id DESC
+            LIMIT 10
+            """
+        )
+        recent_orders = [dict(r) for r in cursor.fetchall()]
+
+        cursor.execute(
+            """
+            SELECT
+                sa.id,
+                sa.user_id,
+                sa.categories,
+                sa.status,
+                sa.created_at,
+                u.name AS applicant_name,
+                u.email AS applicant_email
+            FROM seller_applications sa
+            JOIN users u ON sa.user_id = u.id
+            ORDER BY
+                CASE sa.status WHEN 'Pending' THEN 0 ELSE 1 END,
+                sa.id DESC
+            LIMIT 20
+            """
+        )
+        seller_applications = [dict(r) for r in cursor.fetchall()]
+
+        total_gmv = float(order_stats["total_gmv"] or 0)
+        kpis = {
+            "total_gmv": total_gmv,
+            "platform_commission_estimate": round(total_gmv * 0.05, 2),
+            "orders_count": int(order_stats["orders_count"] or 0),
+            "active_streams_count": int(stream_stats["active_streams_count"] or 0),
+            "live_viewers_count": int(stream_stats["live_viewers_count"] or 0),
+            "scheduled_streams_count": int(stream_stats["scheduled_streams_count"] or 0),
+            "active_auctions_count": int(auction_stats["active_auctions_count"] or 0),
+            "total_bids_count": int(bid_stats["total_bids_count"] or 0),
+            "total_buyers": int(user_stats["total_buyers"] or 0),
+            "total_sellers": int(user_stats["total_sellers"] or 0),
+            "total_users": int(user_stats["total_users"] or 0),
+        }
+
+        conn.commit()
+        return to_json_safe(
+            {
+                "kpis": kpis,
+                "charts": {
+                    "revenue_by_category": revenue_by_category,
+                    "daily_gmv": daily_gmv,
+                    "auction_status_breakdown": auction_status_breakdown,
+                    "user_breakdown": [
+                        {"role": "Buyers", "count": kpis["total_buyers"]},
+                        {"role": "Sellers", "count": kpis["total_sellers"]},
+                    ],
+                },
+                "live_streams": live_streams,
+                "recent_orders": recent_orders,
+                "seller_applications": seller_applications,
+            }
+        )
+    finally:
+        conn.close()
+
+
+@app.post("/api/admin/seller-applications/{application_id}/approve")
+def approve_seller_application(
+    application_id: int,
+    current_admin: dict = Depends(get_current_admin)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            "SELECT * FROM seller_applications WHERE id = %s FOR UPDATE",
+            (application_id,)
+        )
+        app_row = cursor.fetchone()
+        if app_row is None:
+            raise HTTPException(status_code=404, detail="Seller application not found")
+
+        cursor.execute(
+            """
+            UPDATE seller_applications
+            SET status = 'Approved',
+                reviewed_by = %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s
+            RETURNING *
+            """,
+            (current_admin["id"], application_id)
+        )
+        updated_app = dict(cursor.fetchone())
+
+        cursor.execute(
+            "UPDATE users SET role = 'seller' WHERE id = %s",
+            (app_row["user_id"],)
+        )
+        conn.commit()
+        return {
+            "message": "Seller application approved",
+            "application": to_json_safe(updated_app),
+        }
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+@app.post("/api/admin/seller-applications/{application_id}/reject")
+def reject_seller_application(
+    application_id: int,
+    current_admin: dict = Depends(get_current_admin)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            """
+            UPDATE seller_applications
+            SET status = 'Rejected',
+                reviewed_by = %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s
+            RETURNING *
+            """,
+            (current_admin["id"], application_id)
+        )
+        updated_app = cursor.fetchone()
+        if updated_app is None:
+            raise HTTPException(status_code=404, detail="Seller application not found")
+        conn.commit()
+        return {
+            "message": "Seller application rejected",
+            "application": to_json_safe(dict(updated_app)),
+        }
+    finally:
+        conn.close()
 
 
 # =================================

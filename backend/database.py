@@ -99,6 +99,25 @@ def initialize_database():
                         f"Required table is missing: {table}"
                     )
 
+            # Ensure users.role supports buyer, seller, and admin
+            cursor.execute("""
+                SELECT pg_get_constraintdef(oid) AS def
+                FROM pg_constraint
+                WHERE conrelid = 'public.users'::regclass
+                  AND conname = 'users_role_check'
+            """)
+            role_constraint = cursor.fetchone()
+            if role_constraint and "admin" not in role_constraint["def"]:
+                cursor.execute("""
+                    ALTER TABLE public.users
+                    DROP CONSTRAINT IF EXISTS users_role_check
+                """)
+                cursor.execute("""
+                    ALTER TABLE public.users
+                    ADD CONSTRAINT users_role_check
+                    CHECK (role = ANY (ARRAY['buyer'::text, 'seller'::text, 'admin'::text]))
+                """)
+
             # Auction indexes
 
             cursor.execute("""
@@ -203,6 +222,29 @@ def initialize_database():
             cursor.execute("""
                 CREATE INDEX IF NOT EXISTS idx_stream_messages_stream_id
                 ON public.stream_messages(stream_id)
+            """)
+
+            # Seller onboarding applications (submitted from mobile category picker)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS public.seller_applications (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id BIGINT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+                    categories TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'Pending',
+                    reviewed_by BIGINT REFERENCES public.users(id) ON DELETE SET NULL,
+                    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            # Saved streams for Buyer Activity -> Saved tab
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS public.saved_streams (
+                    user_id BIGINT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+                    stream_id BIGINT NOT NULL REFERENCES public.live_streams(id) ON DELETE CASCADE,
+                    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (user_id, stream_id)
+                )
             """)
 
             # Insert sample products if the table is empty

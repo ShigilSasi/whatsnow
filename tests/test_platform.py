@@ -457,6 +457,61 @@ class WhatsNowPlatformTestCase(unittest.TestCase):
         self.assertEqual(end_stream.status_code, 200)
         self.assertEqual(end_stream.json()["stream"]["status"], "Ended")
 
+    def test_03_admin_kpi_dashboard_role_restrictions_and_seller_application(self):
+        admin_user, admin_token = self.register_and_login("Platform Admin", "admin")
+        buyer_user, buyer_token = self.register_and_login("Applicant Buyer", "buyer")
+
+        admin_headers = {"Authorization": f"Bearer {admin_token}"}
+        buyer_headers = {"Authorization": f"Bearer {buyer_token}"}
+
+        # Buyer and Admin cannot create live streams (only seller can)
+        buyer_stream = self.client.post(
+            "/api/streams",
+            headers=buyer_headers,
+            json={"title": "Unauthorized Buyer Stream"},
+        )
+        self.assertEqual(buyer_stream.status_code, 403)
+
+        admin_stream = self.client.post(
+            "/api/streams",
+            headers=admin_headers,
+            json={"title": "Unauthorized Admin Stream"},
+        )
+        self.assertEqual(admin_stream.status_code, 403)
+
+        # Buyer cannot access admin KPI dashboard
+        forbidden_dash = self.client.get("/api/admin/dashboard", headers=buyer_headers)
+        self.assertEqual(forbidden_dash.status_code, 403)
+
+        # Buyer applies to sell in selected categories
+        apply_res = self.client.post(
+            "/api/seller/apply",
+            headers=buyer_headers,
+            json={"categories": ["Electronics", "Watches"]},
+        )
+        self.assertEqual(apply_res.status_code, 200, apply_res.text)
+        app_id = apply_res.json()["application"]["id"]
+
+        # Admin views KPI dashboard + charts + application
+        dash_res = self.client.get("/api/admin/dashboard", headers=admin_headers)
+        self.assertEqual(dash_res.status_code, 200, dash_res.text)
+        dash = dash_res.json()
+        self.assertIn("kpis", dash)
+        self.assertIn("charts", dash)
+        self.assertIn("total_gmv", dash["kpis"])
+        self.assertIn("revenue_by_category", dash["charts"])
+        self.assertTrue(
+            any(a["id"] == app_id and a["status"] == "Pending" for a in dash["seller_applications"])
+        )
+
+        # Admin approves buyer's seller application
+        approve_res = self.client.post(
+            f"/api/admin/seller-applications/{app_id}/approve",
+            headers=admin_headers,
+        )
+        self.assertEqual(approve_res.status_code, 200, approve_res.text)
+        self.assertEqual(approve_res.json()["application"]["status"], "Approved")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -4,6 +4,7 @@ import json
 
 from fastapi import FastAPI, HTTPException, Depends, WebSocket, WebSocketDisconnect, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
@@ -3733,11 +3734,31 @@ def get_categories():
 
 
 # =================================
-# SERVE FRONTEND
+# SERVE FRONTEND (MOBILE-VIEW APP AT /)
 # =================================
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = BASE_DIR / "frontend"
+MOBILE_WEB_DIR = BASE_DIR / "mobile_web"
+
+if (MOBILE_WEB_DIR / "_expo").exists():
+    app.mount(
+        "/_expo",
+        StaticFiles(directory=str(MOBILE_WEB_DIR / "_expo")),
+        name="mobile_expo",
+    )
+
+if (MOBILE_WEB_DIR / "assets").exists():
+    app.mount(
+        "/assets",
+        StaticFiles(directory=str(MOBILE_WEB_DIR / "assets")),
+        name="mobile_assets",
+    )
+
+if (MOBILE_WEB_DIR / "index.html").exists():
+    @app.get("/", include_in_schema=False)
+    def serve_mobile_web_home():
+        return FileResponse(str(MOBILE_WEB_DIR / "index.html"))
 
 app.mount(
     "/",

@@ -1,9 +1,21 @@
 import { Platform } from 'react-native';
 
+function resolveDefaultApiUrl(): string {
+  if (Platform.OS === 'android') {
+    return 'http://10.0.2.2:8000';
+  }
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
+    const port = window.location.port;
+    if (port !== '8081' && port !== '8082') {
+      return window.location.origin;
+    }
+  }
+  return 'http://localhost:8000';
+}
+
 // Android Emulator connects to host localhost via 10.0.2.2.
-// On a physical Android phone, update this in the app's Server Settings modal to your LAN IP (e.g. http://192.168.1.10:8000).
-export const DEFAULT_API_URL =
-  Platform.OS === 'android' ? 'http://10.0.2.2:8000' : 'http://localhost:8000';
+// When hosted directly by FastAPI or Render, uses the same origin automatically.
+export const DEFAULT_API_URL = resolveDefaultApiUrl();
 
 export function buildWsUrl(apiUrl: string, path: string, token?: string | null): string {
   const cleanBase = apiUrl.replace(/\/+$/, '');

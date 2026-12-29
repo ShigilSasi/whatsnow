@@ -89,10 +89,41 @@ export interface Order {
   pincode: string;
   total_amount: number;
   status: string;
+  payment_method?: string;
+  payment_status?: string;
+  transaction_ref?: string | null;
   tracking_number?: string | null;
   carrier?: string | null;
   created_at: string;
   items?: OrderItemSummary[];
+}
+
+export type PaymentMethod = 'UPI' | 'Card' | 'Wallet' | 'COD';
+
+export interface TransactionRecord {
+  id: number;
+  txn_ref: string;
+  order_id?: number | null;
+  buyer_id?: number | null;
+  seller_id?: number | null;
+  buyer_name?: string | null;
+  seller_name?: string | null;
+  txn_type: 'order_payment' | 'auction_payment' | 'seller_withdrawal';
+  payment_method: string;
+  payment_status: string;
+  gross_amount: number;
+  platform_fee: number;
+  seller_net_amount: number;
+  notes?: string;
+  created_at: string;
+}
+
+export interface SellerPayoutSummary {
+  total_earned: number;
+  pending_cod_balance: number;
+  total_fees_paid: number;
+  total_withdrawn: number;
+  available_balance: number;
 }
 
 export interface BuyerBid {
@@ -124,6 +155,10 @@ export interface AdminDashboardData {
   kpis: {
     total_gmv: number;
     platform_commission_estimate: number;
+    paid_gmv?: number;
+    pending_cod_gmv?: number;
+    platform_commission_collected?: number;
+    transactions_count?: number;
     orders_count: number;
     active_streams_count: number;
     live_viewers_count: number;
@@ -158,5 +193,6 @@ export interface AdminDashboardData {
     status: string;
     created_at: string;
   }>;
+  recent_transactions?: TransactionRecord[];
   seller_applications: SellerApplication[];
 }

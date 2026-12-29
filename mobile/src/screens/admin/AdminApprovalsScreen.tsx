@@ -14,6 +14,7 @@ import { apiRequest } from '../../config/api';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, RADIUS, SPACING } from '../../theme/whatnot';
 import { AdminDashboardData, SellerApplication } from '../../types/models';
+import { showNotice } from '../../utils/notify';
 
 export function AdminApprovalsScreen() {
   const { apiUrl, token } = useAuth();
@@ -42,7 +43,7 @@ export function AdminApprovalsScreen() {
         method: 'POST',
         token,
       });
-      Alert.alert(
+      showNotice(
         action === 'approve' ? 'Seller Approved' : 'Application Rejected',
         action === 'approve'
           ? 'User now has Seller role & Go Live Studio permissions.'
@@ -50,7 +51,7 @@ export function AdminApprovalsScreen() {
       );
       loadApps();
     } catch (err: any) {
-      Alert.alert('Action failed', err?.message || 'Try again');
+      showNotice('Action failed', err?.message || 'Try again');
     }
   };
 

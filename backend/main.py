@@ -3,6 +3,7 @@ import asyncio
 import base64
 import binascii
 import json
+import uuid
 
 from fastapi import FastAPI, HTTPException, Depends, WebSocket, WebSocketDisconnect, Query
 from fastapi.middleware.cors import CORSMiddleware
@@ -340,6 +341,14 @@ class OrderCreate(BaseModel):
     city: str
     pincode: str
     items: list[OrderItem] = Field(min_length=1)
+    payment_method: str = "UPI"
+    payment_details: str = ""
+
+
+class SellerWithdrawRequest(BaseModel):
+    amount: float = Field(gt=0)
+    method: str = "UPI / Bank"
+    destination: str = ""
 
 
 ORDER_STATUSES = [
@@ -382,6 +391,29 @@ class AuctionCheckout(BaseModel):
     address: str
     city: str
     pincode: str
+    payment_method: str = "UPI"
+    payment_details: str = ""
+
+
+ALLOWED_PAYMENT_METHODS = {
+    "upi": "UPI",
+    "card": "Card",
+    "wallet": "Wallet",
+    "cod": "COD",
+}
+PLATFORM_FEE_RATE = 0.05
+
+
+def resolve_payment_details(method: str | None) -> tuple[str, str]:
+    key = (method or "UPI").strip().lower()
+    normalized = ALLOWED_PAYMENT_METHODS.get(key)
+    if not normalized:
+        raise HTTPException(
+            status_code=400,
+            detail="Payment method must be UPI, Card, Wallet, or COD",
+        )
+    status = "Pending" if normalized == "COD" else "Paid"
+    return normalized, status
 
 
 # =================================
@@ -973,6 +1005,9 @@ def place_order(
             detail="Address and city are required"
         )
 
+    payment_method, payment_status = resolve_payment_details(order.payment_method)
+    txn_ref = f"TXN-{uuid.uuid4().hex[:8].upper()}"
+
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -980,12 +1015,13 @@ def place_order(
 
         total_amount = 0
         verified_items = []
+        seller_totals: dict[int | None, float] = {}
 
         for item in order.items:
 
             cursor.execute(
                 """
-                SELECT id, name, price, stock
+                SELECT id, name, price, stock, seller_id
                 FROM products
                 WHERE id = %s
                 """,
@@ -1006,8 +1042,10 @@ def place_order(
                     detail=f"Insufficient stock for {product['name']}"
                 )
 
-            item_total = product["price"] * item.quantity
+            item_total = float(product["price"]) * item.quantity
             total_amount += item_total
+            s_id = product["seller_id"]
+            seller_totals[s_id] = seller_totals.get(s_id, 0.0) + item_total
 
             verified_items.append({
                 "product_id": product["id"],
@@ -1027,9 +1065,12 @@ def place_order(
                 city,
                 pincode,
                 total_amount,
-                status
+                status,
+                payment_method,
+                payment_status,
+                transaction_ref
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id
             """,
             (
@@ -1040,11 +1081,39 @@ def place_order(
                 order.city.strip(),
                 order.pincode,
                 total_amount,
-                "Pending"
+                "Pending",
+                payment_method,
+                payment_status,
+                txn_ref,
             )
         )
 
         order_id = cursor.fetchone()["id"]
+
+        for idx, (s_id, gross) in enumerate(seller_totals.items()):
+            fee = round(gross * PLATFORM_FEE_RATE, 2)
+            net_amt = round(gross - fee, 2)
+            row_ref = txn_ref if len(seller_totals) == 1 else f"{txn_ref}-{idx + 1}"
+            cursor.execute(
+                """
+                INSERT INTO transactions
+                (txn_ref, order_id, buyer_id, seller_id, txn_type, payment_method, payment_status,
+                 gross_amount, platform_fee, seller_net_amount, notes)
+                VALUES (%s, %s, %s, %s, 'order_payment', %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    row_ref,
+                    order_id,
+                    current_buyer["id"],
+                    s_id,
+                    payment_method,
+                    payment_status,
+                    round(gross, 2),
+                    fee,
+                    net_amt,
+                    (order.payment_details or f"{payment_method} order checkout").strip()[:160],
+                ),
+            )
 
         for item in verified_items:
 
@@ -1103,6 +1172,9 @@ def place_order(
             "order_id": order_id,
             "total_amount": round(total_amount, 2),
             "status": "Pending",
+            "payment_method": payment_method,
+            "payment_status": payment_status,
+            "transaction_ref": txn_ref,
             "items": verified_items
         }
 
@@ -2421,12 +2493,15 @@ def checkout_won_auction(
             raise HTTPException(status_code=409, detail="This won auction has already been checked out")
 
         winning_price = float(auction["current_bid"])
+        payment_method, payment_status = resolve_payment_details(details.payment_method)
+        txn_ref = f"TXN-{uuid.uuid4().hex[:8].upper()}"
 
         cursor.execute(
             """
             INSERT INTO orders
-            (buyer_id, customer_name, phone, address, city, pincode, total_amount, status, auction_id)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, 'Pending', %s)
+            (buyer_id, customer_name, phone, address, city, pincode, total_amount, status, auction_id,
+             payment_method, payment_status, transaction_ref)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, 'Pending', %s, %s, %s, %s)
             RETURNING id
             """,
             (
@@ -2438,9 +2513,35 @@ def checkout_won_auction(
                 details.pincode,
                 winning_price,
                 auction_id,
+                payment_method,
+                payment_status,
+                txn_ref,
             )
         )
         order_id = cursor.fetchone()["id"]
+
+        fee = round(winning_price * PLATFORM_FEE_RATE, 2)
+        net_amt = round(winning_price - fee, 2)
+        cursor.execute(
+            """
+            INSERT INTO transactions
+            (txn_ref, order_id, buyer_id, seller_id, txn_type, payment_method, payment_status,
+             gross_amount, platform_fee, seller_net_amount, notes)
+            VALUES (%s, %s, %s, %s, 'auction_payment', %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                txn_ref,
+                order_id,
+                current_buyer["id"],
+                auction["seller_id"],
+                payment_method,
+                payment_status,
+                round(winning_price, 2),
+                fee,
+                net_amt,
+                (details.payment_details or f"Auction #{auction_id} checkout").strip()[:160],
+            ),
+        )
 
         cursor.execute(
             """
@@ -2478,6 +2579,9 @@ def checkout_won_auction(
             "auction_id": auction_id,
             "total_amount": round(winning_price, 2),
             "status": "Pending",
+            "payment_method": payment_method,
+            "payment_status": payment_status,
+            "transaction_ref": txn_ref,
             "items": [
                 {
                     "product_id": auction["product_id"],
@@ -3700,10 +3804,50 @@ def get_admin_dashboard(
         )
         seller_applications = [dict(r) for r in cursor.fetchall()]
 
+        cursor.execute(
+            """
+            SELECT
+                COALESCE(SUM(gross_amount) FILTER (WHERE txn_type != 'seller_withdrawal' AND payment_status = 'Paid'), 0) AS paid_gmv,
+                COALESCE(SUM(gross_amount) FILTER (WHERE txn_type != 'seller_withdrawal' AND payment_status = 'Pending'), 0) AS pending_cod_gmv,
+                COALESCE(SUM(platform_fee) FILTER (WHERE txn_type != 'seller_withdrawal'), 0) AS platform_commission_collected,
+                COUNT(*) AS transactions_count
+            FROM transactions
+            """
+        )
+        txn_stats = dict(cursor.fetchone())
+
+        cursor.execute(
+            """
+            SELECT
+                t.id,
+                t.txn_ref,
+                t.order_id,
+                t.txn_type,
+                t.payment_method,
+                t.payment_status,
+                t.gross_amount,
+                t.platform_fee,
+                t.seller_net_amount,
+                t.created_at,
+                b.name AS buyer_name,
+                s.name AS seller_name
+            FROM transactions t
+            LEFT JOIN users b ON t.buyer_id = b.id
+            LEFT JOIN users s ON t.seller_id = s.id
+            ORDER BY t.id DESC
+            LIMIT 15
+            """
+        )
+        recent_transactions = [dict(r) for r in cursor.fetchall()]
+
         total_gmv = float(order_stats["total_gmv"] or 0)
         kpis = {
             "total_gmv": total_gmv,
             "platform_commission_estimate": round(total_gmv * 0.05, 2),
+            "paid_gmv": float(txn_stats["paid_gmv"] or 0),
+            "pending_cod_gmv": float(txn_stats["pending_cod_gmv"] or 0),
+            "platform_commission_collected": float(txn_stats["platform_commission_collected"] or 0),
+            "transactions_count": int(txn_stats["transactions_count"] or 0),
             "orders_count": int(order_stats["orders_count"] or 0),
             "active_streams_count": int(stream_stats["active_streams_count"] or 0),
             "live_viewers_count": int(stream_stats["live_viewers_count"] or 0),
@@ -3730,6 +3874,7 @@ def get_admin_dashboard(
                 },
                 "live_streams": live_streams,
                 "recent_orders": recent_orders,
+                "recent_transactions": recent_transactions,
                 "seller_applications": seller_applications,
             }
         )
@@ -3813,6 +3958,176 @@ def reject_seller_application(
             "message": "Seller application rejected",
             "application": to_json_safe(dict(updated_app)),
         }
+    finally:
+        conn.close()
+
+
+# =================================
+# TRANSACTIONS & SELLER PAYOUTS
+# =================================
+
+def _compute_seller_balance(cursor, seller_id: int) -> dict:
+    cursor.execute(
+        """
+        SELECT
+            COALESCE(SUM(seller_net_amount) FILTER (
+                WHERE txn_type IN ('order_payment', 'auction_payment') AND payment_status = 'Paid'
+            ), 0) AS total_earned,
+            COALESCE(SUM(seller_net_amount) FILTER (
+                WHERE txn_type IN ('order_payment', 'auction_payment') AND payment_status = 'Pending'
+            ), 0) AS pending_cod,
+            COALESCE(SUM(platform_fee) FILTER (
+                WHERE txn_type IN ('order_payment', 'auction_payment')
+            ), 0) AS total_fees,
+            COALESCE(SUM(gross_amount) FILTER (
+                WHERE txn_type = 'seller_withdrawal' AND payment_status IN ('Completed', 'Paid')
+            ), 0) AS total_withdrawn
+        FROM transactions
+        WHERE seller_id = %s
+        """,
+        (seller_id,),
+    )
+    row = dict(cursor.fetchone())
+    total_earned = float(row["total_earned"] or 0)
+    total_withdrawn = float(row["total_withdrawn"] or 0)
+    return {
+        "total_earned": round(total_earned, 2),
+        "pending_cod_balance": round(float(row["pending_cod"] or 0), 2),
+        "total_fees_paid": round(float(row["total_fees"] or 0), 2),
+        "total_withdrawn": round(total_withdrawn, 2),
+        "available_balance": round(max(0.0, total_earned - total_withdrawn), 2),
+    }
+
+
+@app.get("/api/transactions/my")
+def get_my_transactions(current_user: dict = Depends(get_current_user)):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        role = current_user["role"]
+        if role == "seller":
+            summary = _compute_seller_balance(cursor, current_user["id"])
+            cursor.execute(
+                """
+                SELECT t.*, b.name AS buyer_name
+                FROM transactions t
+                LEFT JOIN users b ON t.buyer_id = b.id
+                WHERE t.seller_id = %s
+                ORDER BY t.id DESC
+                LIMIT 50
+                """,
+                (current_user["id"],),
+            )
+            txns = [dict(r) for r in cursor.fetchall()]
+            return to_json_safe({"summary": summary, "transactions": txns})
+
+        if role == "buyer":
+            cursor.execute(
+                """
+                SELECT
+                    COALESCE(SUM(gross_amount) FILTER (WHERE payment_status = 'Paid'), 0) AS total_paid,
+                    COALESCE(SUM(gross_amount) FILTER (WHERE payment_status = 'Pending'), 0) AS total_cod_pending
+                FROM transactions
+                WHERE buyer_id = %s AND txn_type != 'seller_withdrawal'
+                """,
+                (current_user["id"],),
+            )
+            s = dict(cursor.fetchone())
+            cursor.execute(
+                """
+                SELECT t.*, sel.name AS seller_name
+                FROM transactions t
+                LEFT JOIN users sel ON t.seller_id = sel.id
+                WHERE t.buyer_id = %s
+                ORDER BY t.id DESC
+                LIMIT 50
+                """,
+                (current_user["id"],),
+            )
+            txns = [dict(r) for r in cursor.fetchall()]
+            return to_json_safe({
+                "summary": {
+                    "total_paid": round(float(s["total_paid"] or 0), 2),
+                    "total_cod_pending": round(float(s["total_cod_pending"] or 0), 2),
+                },
+                "transactions": txns,
+            })
+
+        # admin
+        cursor.execute(
+            """
+            SELECT t.*, b.name AS buyer_name, sel.name AS seller_name
+            FROM transactions t
+            LEFT JOIN users b ON t.buyer_id = b.id
+            LEFT JOIN users sel ON t.seller_id = sel.id
+            ORDER BY t.id DESC
+            LIMIT 50
+            """
+        )
+        txns = [dict(r) for r in cursor.fetchall()]
+        return to_json_safe({"summary": {}, "transactions": txns})
+    finally:
+        conn.close()
+
+
+@app.post("/api/seller/withdraw")
+def withdraw_seller_earnings(
+    payload: SellerWithdrawRequest,
+    current_seller: dict = Depends(get_current_seller),
+):
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        # Lock seller row to serialize concurrent withdrawals
+        cursor.execute(
+            "SELECT id FROM users WHERE id = %s FOR UPDATE",
+            (current_seller["id"],),
+        )
+        summary = _compute_seller_balance(cursor, current_seller["id"])
+        available = summary["available_balance"]
+        req_amount = round(float(payload.amount), 2)
+
+        if req_amount > available:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Requested withdrawal (${req_amount:.2f}) exceeds available balance (${available:.2f})",
+            )
+
+        txn_ref = f"TXN-WD-{uuid.uuid4().hex[:6].upper()}"
+        note_text = f"Payout via {payload.method.strip() or 'UPI / Bank'}"
+        if payload.destination.strip():
+            note_text += f" ({payload.destination.strip()[:60]})"
+
+        cursor.execute(
+            """
+            INSERT INTO transactions
+            (txn_ref, buyer_id, seller_id, txn_type, payment_method, payment_status,
+             gross_amount, platform_fee, seller_net_amount, notes)
+            VALUES (%s, NULL, %s, 'seller_withdrawal', %s, 'Completed', %s, 0, %s, %s)
+            RETURNING *
+            """,
+            (
+                txn_ref,
+                current_seller["id"],
+                (payload.method or "UPI / Bank").strip()[:40],
+                req_amount,
+                req_amount,
+                note_text,
+            ),
+        )
+        created = dict(cursor.fetchone())
+        updated_summary = _compute_seller_balance(cursor, current_seller["id"])
+        conn.commit()
+        return to_json_safe({
+            "message": f"Withdrawal {txn_ref} completed!",
+            "transaction": created,
+            "summary": updated_summary,
+        })
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 

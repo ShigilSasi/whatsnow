@@ -587,6 +587,108 @@ class WhatsNowPlatformTestCase(unittest.TestCase):
         self.assertEqual(order_res.status_code, 200, order_res.text)
         self.created_order_ids.append(order_res.json()["order_id"])
 
+    def test_05_transaction_ledger_cod_and_seller_withdrawal(self):
+        seller, seller_token = self.register_and_login("Ledger Seller", "seller")
+        buyer, buyer_token = self.register_and_login("Ledger Buyer", "buyer")
+        admin, admin_token = self.register_and_login("Ledger Admin", "admin")
+
+        seller_headers = {"Authorization": f"Bearer {seller_token}"}
+        buyer_headers = {"Authorization": f"Bearer {buyer_token}"}
+        admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+        prod = self.client.post(
+            "/api/seller/products",
+            headers=seller_headers,
+            json={
+                "name": f"Ledger Watch {self.suffix}",
+                "price": 200.0,
+                "category": "Watches",
+                "description": "Automatic watch",
+                "image": "⌚",
+                "stock": 5,
+            },
+        )
+        self.assertEqual(prod.status_code, 200, prod.text)
+        product_id = prod.json()["product_id"]
+        self.created_product_ids.append(product_id)
+
+        # Buyer pays via UPI -> Paid immediately, 5% fee, 95% seller net
+        upi_order = self.client.post(
+            "/api/orders",
+            headers=buyer_headers,
+            json={
+                "phone": "9876543210",
+                "address": "10 MG Road",
+                "city": "Bengaluru",
+                "pincode": "560001",
+                "payment_method": "UPI",
+                "payment_details": "buyer@okaxis",
+                "items": [{"product_id": product_id, "quantity": 1}],
+            },
+        )
+        self.assertEqual(upi_order.status_code, 200, upi_order.text)
+        upi_data = upi_order.json()
+        self.created_order_ids.append(upi_data["order_id"])
+        self.assertEqual(upi_data["payment_method"], "UPI")
+        self.assertEqual(upi_data["payment_status"], "Paid")
+        self.assertTrue(upi_data["transaction_ref"].startswith("TXN-"))
+
+        # Buyer orders via COD -> Pending payment
+        cod_order = self.client.post(
+            "/api/orders",
+            headers=buyer_headers,
+            json={
+                "phone": "9876543210",
+                "address": "10 MG Road",
+                "city": "Bengaluru",
+                "pincode": "560001",
+                "payment_method": "COD",
+                "items": [{"product_id": product_id, "quantity": 1}],
+            },
+        )
+        self.assertEqual(cod_order.status_code, 200, cod_order.text)
+        cod_data = cod_order.json()
+        self.created_order_ids.append(cod_data["order_id"])
+        self.assertEqual(cod_data["payment_method"], "COD")
+        self.assertEqual(cod_data["payment_status"], "Pending")
+
+        # Seller checks balance: $190 available (95% of $200 UPI), $190 pending COD
+        seller_txns = self.client.get("/api/transactions/my", headers=seller_headers)
+        self.assertEqual(seller_txns.status_code, 200, seller_txns.text)
+        summary = seller_txns.json()["summary"]
+        self.assertEqual(summary["available_balance"], 190.0)
+        self.assertEqual(summary["pending_cod_balance"], 190.0)
+        self.assertEqual(summary["total_fees_paid"], 20.0)
+
+        # Over-withdrawal rejected
+        over_wd = self.client.post(
+            "/api/seller/withdraw",
+            headers=seller_headers,
+            json={"amount": 250.0, "method": "UPI / Bank", "destination": "seller@okaxis"},
+        )
+        self.assertEqual(over_wd.status_code, 400)
+
+        # Valid withdrawal succeeds and deducts available balance
+        wd = self.client.post(
+            "/api/seller/withdraw",
+            headers=seller_headers,
+            json={"amount": 100.0, "method": "UPI / Bank", "destination": "seller@okaxis"},
+        )
+        self.assertEqual(wd.status_code, 200, wd.text)
+        self.assertEqual(wd.json()["summary"]["available_balance"], 90.0)
+        self.assertTrue(wd.json()["transaction"]["txn_ref"].startswith("TXN-WD-"))
+
+        # Admin sees real transaction KPIs & ledger
+        admin_dash = self.client.get("/api/admin/dashboard", headers=admin_headers)
+        self.assertEqual(admin_dash.status_code, 200, admin_dash.text)
+        dash = admin_dash.json()
+        self.assertGreaterEqual(dash["kpis"]["paid_gmv"], 200.0)
+        self.assertGreaterEqual(dash["kpis"]["pending_cod_gmv"], 200.0)
+        self.assertGreaterEqual(dash["kpis"]["transactions_count"], 3)
+        self.assertTrue(
+            any(t["txn_ref"] == upi_data["transaction_ref"] for t in dash["recent_transactions"])
+        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

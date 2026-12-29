@@ -3,21 +3,26 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Modal,
   RefreshControl,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { HorizontalScroll } from '../../components/HorizontalScroll';
+import { PaymentSelector } from '../../components/PaymentSelector';
+import { ProductVisual } from '../../components/ProductVisual';
 import { apiRequest } from '../../config/api';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, RADIUS, SPACING } from '../../theme/whatnot';
-import { Auction, BuyerBid, LiveStream, Order } from '../../types/models';
+import { Auction, BuyerBid, LiveStream, Order, PaymentMethod } from '../../types/models';
+import { showNotice } from '../../utils/notify';
 
 type ActivityTab = 'Purchases' | 'Bids' | 'Offers' | 'Saved';
 type StatusFilter = 'All' | 'Presale' | 'In Progress' | 'Completed' | 'Refunds';
@@ -25,6 +30,7 @@ type StatusFilter = 'All' | 'Presale' | 'In Progress' | 'Completed' | 'Refunds';
 export function ActivityScreen() {
   const { apiUrl, token, user } = useAuth();
   const navigation = useNavigation<any>();
+  const isFocused = useIsFocused();
   const [activeTab, setActiveTab] = useState<ActivityTab>('Purchases');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
   const [orders, setOrders] = useState<Order[]>([]);
@@ -33,6 +39,15 @@ export function ActivityScreen() {
   const [savedStreams, setSavedStreams] = useState<LiveStream[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  const [claimAuction, setClaimAuction] = useState<Auction | null>(null);
+  const [phone, setPhone] = useState('9876543210');
+  const [address, setAddress] = useState('221B Baker Street');
+  const [city, setCity] = useState('Bengaluru');
+  const [pincode, setPincode] = useState('560001');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('UPI');
+  const [paymentDetails, setPaymentDetails] = useState('');
+  const [claiming, setClaiming] = useState(false);
 
   const loadActivity = useCallback(async () => {
     if (!token) return;
@@ -69,8 +84,44 @@ export function ActivityScreen() {
   }, [apiUrl, token, user?.role]);
 
   useEffect(() => {
-    loadActivity();
-  }, [loadActivity]);
+    if (isFocused) {
+      loadActivity();
+    }
+  }, [isFocused, loadActivity]);
+
+  const handleClaimWin = async () => {
+    if (!claimAuction) return;
+    setClaiming(true);
+    try {
+      const res = await apiRequest<{
+        order_id: number;
+        transaction_ref: string;
+        payment_method: string;
+        payment_status: string;
+      }>(apiUrl, `/api/auctions/${claimAuction.id}/checkout`, {
+        method: 'POST',
+        token,
+        body: {
+          phone: phone.trim(),
+          address: address.trim(),
+          city: city.trim(),
+          pincode: pincode.trim(),
+          payment_method: paymentMethod,
+          payment_details: paymentDetails.trim(),
+        },
+      });
+      setClaimAuction(null);
+      await loadActivity();
+      showNotice(
+        'Auction Claimed!',
+        `Order #${res.order_id} (${res.payment_method} • ${res.payment_status})\nRef: ${res.transaction_ref}`
+      );
+    } catch (err: any) {
+      showNotice('Checkout failed', err?.message || 'Could not claim won auction');
+    } finally {
+      setClaiming(false);
+    }
+  };
 
   const filteredOrders = useMemo(() => {
     if (statusFilter === 'All') return orders;
@@ -128,10 +179,14 @@ export function ActivityScreen() {
               <View style={styles.rowLeft}>
                 <Text style={styles.rowTitle}>Order #{item.id}</Text>
                 <Text style={styles.rowSub}>
-                  Status: {item.status}
+                  {item.status}
+                  {item.payment_method ? ` • ${item.payment_method} (${item.payment_status || 'Paid'})` : ''}
                   {item.tracking_number ? ` • ${item.tracking_number}` : ''}
                 </Text>
-                <Text style={styles.rowMuted}>{item.city || 'Standard Shipping'}</Text>
+                <Text style={styles.rowMuted}>
+                  {item.transaction_ref ? `${item.transaction_ref} • ` : ''}
+                  {item.city || 'Standard Shipping'}
+                </Text>
               </View>
               <Text style={styles.rowPrice}>${Number(item.total_amount).toFixed(2)}</Text>
             </View>
@@ -193,16 +248,24 @@ export function ActivityScreen() {
           contentContainerStyle={styles.listPad}
           renderItem={({ item }) => (
             <View style={styles.rowCard}>
-              <Text style={styles.itemEmoji}>{item.product_image || '🏆'}</Text>
+              <ProductVisual source={item.product_image} emojiSize={28} />
               <View style={styles.rowLeft}>
                 <Text style={styles.rowTitle}>{item.product_name}</Text>
                 <Text style={styles.rowSub}>
                   Won at ${Number(item.current_bid).toFixed(2)} • @{item.seller_name}
                 </Text>
                 <Text style={styles.rowMuted}>
-                  {item.claimed_order_id ? `Claimed Order #${item.claimed_order_id}` : 'Ready to claim'}
+                  {item.claimed_order_id ? `Claimed Order #${item.claimed_order_id}` : 'Ready to claim & pay'}
                 </Text>
               </View>
+              {!item.claimed_order_id && (
+                <TouchableOpacity
+                  style={styles.claimBtn}
+                  onPress={() => setClaimAuction(item)}
+                >
+                  <Text style={styles.claimBtnText}>Pay & Claim</Text>
+                </TouchableOpacity>
+              )}
             </View>
           )}
         />
@@ -270,13 +333,15 @@ export function ActivityScreen() {
       <View style={styles.tabsRow}>
         {(['Purchases', 'Bids', 'Offers', 'Saved'] as ActivityTab[]).map((tab) => {
           const active = activeTab === tab;
+          const unclaimedWins = wins.filter((w) => !w.claimed_order_id).length;
+          const label = tab === 'Offers' && unclaimedWins > 0 ? `Wins (${unclaimedWins})` : tab === 'Offers' ? 'Wins' : tab;
           return (
             <TouchableOpacity
               key={tab}
               style={[styles.tabItem, active && styles.tabItemActive]}
               onPress={() => setActiveTab(tab)}
             >
-              <Text style={[styles.tabText, active && styles.tabTextActive]}>{tab}</Text>
+              <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
             </TouchableOpacity>
           );
         })}
@@ -325,6 +390,74 @@ export function ActivityScreen() {
       </LinearGradient>
 
       <View style={{ flex: 1 }}>{renderBody()}</View>
+
+      <Modal visible={Boolean(claimAuction)} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHead}>
+              <Text style={styles.modalTitle}>Pay & Claim Won Auction</Text>
+              <TouchableOpacity onPress={() => setClaimAuction(null)}>
+                <Ionicons name="close" size={22} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.modalItem}>
+              {claimAuction?.product_name} — ${Number(claimAuction?.current_bid || 0).toFixed(2)}
+            </Text>
+
+            <TextInput
+              style={styles.cInput}
+              value={phone}
+              onChangeText={setPhone}
+              placeholder="Phone"
+              placeholderTextColor={COLORS.textMuted}
+            />
+            <TextInput
+              style={styles.cInput}
+              value={address}
+              onChangeText={setAddress}
+              placeholder="Street Address"
+              placeholderTextColor={COLORS.textMuted}
+            />
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <TextInput
+                style={[styles.cInput, { flex: 1 }]}
+                value={city}
+                onChangeText={setCity}
+                placeholder="City"
+                placeholderTextColor={COLORS.textMuted}
+              />
+              <TextInput
+                style={[styles.cInput, { width: 110 }]}
+                value={pincode}
+                onChangeText={setPincode}
+                placeholder="PIN / ZIP"
+                placeholderTextColor={COLORS.textMuted}
+              />
+            </View>
+
+            <PaymentSelector
+              value={paymentMethod}
+              onChange={setPaymentMethod}
+              details={paymentDetails}
+              onDetailsChange={setPaymentDetails}
+            />
+
+            <TouchableOpacity
+              style={styles.confirmBtn}
+              onPress={handleClaimWin}
+              disabled={claiming}
+            >
+              {claiming ? (
+                <ActivityIndicator color={COLORS.yellowText} />
+              ) : (
+                <Text style={styles.confirmBtnText}>
+                  Confirm Payment • ${Number(claimAuction?.current_bid || 0).toFixed(2)}
+                </Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -522,4 +655,52 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
   },
+  claimBtn: {
+    backgroundColor: COLORS.yellow,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: RADIUS.pill,
+  },
+  claimBtnText: {
+    color: COLORS.yellowText,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 412,
+    backgroundColor: '#1B1B1E',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    gap: 10,
+  },
+  modalHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  modalTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
+  modalItem: { color: COLORS.yellow, fontSize: 14, fontWeight: '700', marginBottom: 2 },
+  cInput: {
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    color: '#FFFFFF',
+    height: 44,
+    paddingHorizontal: 12,
+    fontSize: 14,
+  },
+  confirmBtn: {
+    backgroundColor: COLORS.yellow,
+    height: 48,
+    borderRadius: RADIUS.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  confirmBtnText: { color: COLORS.yellowText, fontWeight: '800', fontSize: 15 },
 });

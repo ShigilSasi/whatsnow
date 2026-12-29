@@ -13,12 +13,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
+import { PaymentSelector } from '../../components/PaymentSelector';
 import { ProductVisual } from '../../components/ProductVisual';
 import { SwipeToBid } from '../../components/SwipeToBid';
 import { apiRequest } from '../../config/api';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, RADIUS, SPACING } from '../../theme/whatnot';
-import { Auction, Product } from '../../types/models';
+import { Auction, PaymentMethod, Product } from '../../types/models';
+import { showNotice } from '../../utils/notify';
 
 export function ProductDetailScreen() {
   const { apiUrl, token, user } = useAuth();
@@ -37,6 +39,8 @@ export function ProductDetailScreen() {
   const [address, setAddress] = useState('221B Baker Street');
   const [city, setCity] = useState('Bengaluru');
   const [pincode, setPincode] = useState('560001');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('UPI');
+  const [paymentDetails, setPaymentDetails] = useState('');
 
   const loadProduct = useCallback(async () => {
     try {
@@ -66,12 +70,17 @@ export function ProductDetailScreen() {
   const handlePlaceOrder = async () => {
     if (!product || !isBuyer) return;
     if (!phone.trim() || !address.trim() || !city.trim() || !pincode.trim()) {
-      Alert.alert('Missing shipping details', 'Please fill in all delivery fields.');
+      showNotice('Missing shipping details', 'Please fill in all delivery fields.');
       return;
     }
     setSubmitting(true);
     try {
-      const res = await apiRequest<{ order_id: number }>(apiUrl, '/api/orders', {
+      const res = await apiRequest<{
+        order_id: number;
+        transaction_ref: string;
+        payment_method: string;
+        payment_status: string;
+      }>(apiUrl, '/api/orders', {
         method: 'POST',
         token,
         body: {
@@ -79,17 +88,19 @@ export function ProductDetailScreen() {
           address: address.trim(),
           city: city.trim(),
           pincode: pincode.trim(),
+          payment_method: paymentMethod,
+          payment_details: paymentDetails.trim(),
           items: [{ product_id: product.id, quantity: qty }],
         },
       });
       setCheckoutOpen(false);
       await loadProduct();
-      Alert.alert(
+      showNotice(
         'Purchase Confirmed!',
-        `Order #${res.order_id} placed for ${qty}x ${product.name}. Track it in Activity → Purchases.`
+        `Order #${res.order_id} (${res.payment_method} • ${res.payment_status})\nRef: ${res.transaction_ref}`
       );
     } catch (err: any) {
-      Alert.alert('Checkout failed', err?.message || 'Could not place order');
+      showNotice('Checkout failed', err?.message || 'Could not place order');
     } finally {
       setSubmitting(false);
     }
@@ -97,7 +108,7 @@ export function ProductDetailScreen() {
 
   const handleBid = async () => {
     if (!activeAuction || !isBuyer) return;
-    const nextAmount = Math.ceil(Number(activeAuction.current_bid || activeAuction.starting_price) + 5);
+    const nextAmount = Math.ceil(Number(activeAuction.current_bid || activeAuction.starting_price) + 100);
     try {
       const res = await apiRequest<{ current_bid: number }>(
         apiUrl,
@@ -109,9 +120,9 @@ export function ProductDetailScreen() {
         }
       );
       setActiveAuction((prev) => (prev ? { ...prev, current_bid: Number(res.current_bid) } : prev));
-      Alert.alert('Bid Placed!', `You are the top bidder at $${Number(res.current_bid).toFixed(2)}`);
+      showNotice('Bid Placed!', `You are the top bidder at $${Number(res.current_bid).toFixed(2)}`);
     } catch (err: any) {
-      Alert.alert('Bid rejected', err?.message || 'Could not place bid');
+      showNotice('Bid rejected', err?.message || 'Could not place bid');
     }
   };
 
@@ -125,7 +136,7 @@ export function ProductDetailScreen() {
 
   const outOfStock = (product.stock || 0) <= 0;
   const total = Number(product.price) * qty;
-  const nextBid = Math.ceil(Number(activeAuction?.current_bid || activeAuction?.starting_price || 0) + 5);
+  const nextBid = Math.ceil(Number(activeAuction?.current_bid || activeAuction?.starting_price || 0) + 100);
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
@@ -274,6 +285,13 @@ export function ProductDetailScreen() {
                 placeholderTextColor={COLORS.textMuted}
               />
             </View>
+
+            <PaymentSelector
+              value={paymentMethod}
+              onChange={setPaymentMethod}
+              details={paymentDetails}
+              onDetailsChange={setPaymentDetails}
+            />
 
             <TouchableOpacity
               style={styles.confirmBtn}

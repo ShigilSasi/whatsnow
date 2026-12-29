@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -13,12 +11,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import { HorizontalScroll } from '../../components/HorizontalScroll';
 import { LiveBadge } from '../../components/LiveBadge';
+import { ProductVisual } from '../../components/ProductVisual';
 import { StreamMediaView } from '../../components/StreamMediaView';
 import { apiRequest, buildWsUrl } from '../../config/api';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, RADIUS, SELLER_CATEGORIES, SPACING } from '../../theme/whatnot';
-import { Auction, LiveStream, Product, StreamMessage } from '../../types/models';
+import { LiveStream, Product, StreamMessage } from '../../types/models';
+import { showNotice } from '../../utils/notify';
 
 export function SellerStudioScreen() {
   const { apiUrl, token, user } = useAuth();
@@ -32,6 +33,9 @@ export function SellerStudioScreen() {
   const [viewerCount, setViewerCount] = useState(1);
   const [messages, setMessages] = useState<StreamMessage[]>([]);
   const [starting, setStarting] = useState(false);
+  const [launchingAuctionId, setLaunchingAuctionId] = useState<number | null>(null);
+  const [auctionCountdown, setAuctionCountdown] = useState('');
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
 
@@ -51,8 +55,32 @@ export function SellerStudioScreen() {
   }, [apiUrl, selectedProductId, token, user?.role]);
 
   useEffect(() => {
-    loadProducts();
-  }, [loadProducts]);
+    if (isFocused) {
+      loadProducts();
+    }
+  }, [isFocused, loadProducts]);
+
+  // Countdown for active live auction inside studio
+  useEffect(() => {
+    const endsAt = activeStream?.auction?.ends_at;
+    if (!endsAt || activeStream?.auction?.status === 'Ended') {
+      setAuctionCountdown('');
+      return;
+    }
+    const tick = () => {
+      const diff = new Date(endsAt).getTime() - Date.now();
+      if (diff <= 0) {
+        setAuctionCountdown('00:00');
+        return;
+      }
+      const mins = Math.floor(diff / 60000);
+      const secs = Math.floor((diff % 60000) / 1000);
+      setAuctionCountdown(`${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`);
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [activeStream?.auction?.ends_at, activeStream?.auction?.status]);
 
   // Connect WebSocket when activeStream is created
   useEffect(() => {
@@ -65,13 +93,39 @@ export function SellerStudioScreen() {
       ws.send(JSON.stringify({ type: 'broadcaster_ready', stream_mode: 'camera' }));
     };
 
-    ws.onmessage = (event) => {
+      ws.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data);
         if (msg.type === 'viewer_count' || msg.type === 'connected') {
           setViewerCount(msg.viewer_count || 1);
         } else if (msg.type === 'chat_message' && msg.data) {
           setMessages((prev) => [...prev.slice(-29), msg.data]);
+        } else if (msg.type === 'auction_bid_update' && msg.data) {
+          setActiveStream((prev) =>
+            prev?.auction
+              ? {
+                  ...prev,
+                  auction: {
+                    ...prev.auction,
+                    current_bid: Number(msg.data.current_bid),
+                    winner_name: msg.data.bidder_name || prev.auction.winner_name,
+                  },
+                }
+              : prev
+          );
+        } else if (msg.type === 'auction_ended') {
+          setActiveStream((prev) =>
+            prev?.auction
+              ? {
+                  ...prev,
+                  auction: {
+                    ...prev.auction,
+                    status: 'Ended',
+                    winner_name: msg.winner_name || prev.auction.winner_name,
+                  },
+                }
+              : prev
+          );
         }
       } catch {
         // Ignore
@@ -98,7 +152,7 @@ export function SellerStudioScreen() {
 
   const handleGoLive = async () => {
     if (!title.trim()) {
-      Alert.alert('Add Show Title', 'Give your live stream a catchy title first.');
+      showNotice('Add Show Title', 'Give your live stream a catchy title first.');
       return;
     }
     setStarting(true);
@@ -116,8 +170,9 @@ export function SellerStudioScreen() {
       });
       setActiveStream(res.stream);
       setMessages(res.stream.messages || []);
+      setStatusNotice('You are LIVE! Tap any product below to start an auction.');
     } catch (err: any) {
-      Alert.alert('Could not start stream', err?.message || 'Try again');
+      showNotice('Could not start stream', err?.message || 'Try again');
     } finally {
       setStarting(false);
     }
@@ -125,10 +180,11 @@ export function SellerStudioScreen() {
 
   const handleLaunchTimedAuction = async (product: Product) => {
     if (!activeStream) return;
+    setLaunchingAuctionId(product.id);
     try {
-      const startsAt = new Date().toISOString();
+      const startsAt = new Date(Date.now() - 2000).toISOString();
       const endsAt = new Date(Date.now() + 90 * 1000).toISOString();
-      const auctionRes = await apiRequest<{ auction: Auction }>(apiUrl, '/api/auctions', {
+      const auctionRes = await apiRequest<{ auction_id: number }>(apiUrl, '/api/auctions', {
         method: 'POST',
         token,
         body: {
@@ -147,14 +203,47 @@ export function SellerStudioScreen() {
           token,
           body: {
             product_id: product.id,
-            auction_id: auctionRes.auction.id,
+            auction_id: auctionRes.auction_id,
           },
         }
       );
       setActiveStream(featureRes.stream);
-      Alert.alert('Auction Live!', `${product.name} pinned for 90s live bidding!`);
+      setStatusNotice(`Live Auction Started: ${product.name} (90s)`);
     } catch (err: any) {
-      Alert.alert('Auction error', err?.message || 'Could not start auction');
+      showNotice('Auction error', err?.message || 'Could not start auction');
+    } finally {
+      setLaunchingAuctionId(null);
+    }
+  };
+
+  const handleEndAuctionEarly = async () => {
+    const auctionId = activeStream?.auction?.id;
+    if (!auctionId) return;
+    try {
+      const res = await apiRequest<{ winner_name?: string | null; final_price?: number }>(
+        apiUrl,
+        `/api/auctions/${auctionId}/end`,
+        { method: 'POST', token }
+      );
+      setActiveStream((prev) =>
+        prev?.auction
+          ? {
+              ...prev,
+              auction: {
+                ...prev.auction,
+                status: 'Ended',
+                winner_name: res.winner_name || prev.auction.winner_name,
+              },
+            }
+          : prev
+      );
+      setStatusNotice(
+        res.winner_name
+          ? `Auction Ended! Winner: ${res.winner_name} ($${Number(res.final_price || 0).toFixed(2)})`
+          : 'Auction Ended with no bids.'
+      );
+    } catch (err: any) {
+      showNotice('Could not end auction', err?.message || 'Try again');
     }
   };
 
@@ -171,9 +260,10 @@ export function SellerStudioScreen() {
       setActiveStream(null);
       setPreviewCamera(false);
       setMessages([]);
-      Alert.alert('Show Ended', 'Your live stream has ended and camera is now off.');
+      setStatusNotice(null);
+      showNotice('Show Ended', 'Your live stream has ended and camera is now off.');
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Could not end stream');
+      showNotice('Error', err?.message || 'Could not end stream');
     }
   };
 
@@ -229,11 +319,7 @@ export function SellerStudioScreen() {
             placeholderTextColor={COLORS.textMuted}
           />
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.catRow}
-          >
+          <HorizontalScroll contentContainerStyle={styles.catRow}>
             {SELLER_CATEGORIES.slice(0, 6).map((c) => {
               const active = category === c.id;
               return (
@@ -248,14 +334,10 @@ export function SellerStudioScreen() {
                 </TouchableOpacity>
               );
             })}
-          </ScrollView>
+          </HorizontalScroll>
 
           {products.length > 0 && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.catRow}
-            >
+            <HorizontalScroll contentContainerStyle={styles.catRow}>
               {products.map((p) => {
                 const active = selectedProductId === p.id;
                 return (
@@ -264,14 +346,14 @@ export function SellerStudioScreen() {
                     style={[styles.prodChip, active && styles.prodChipActive]}
                     onPress={() => setSelectedProductId(p.id)}
                   >
-                    <Text style={{ fontSize: 16 }}>{p.image || '📦'}</Text>
+                    <ProductVisual source={p.image} emojiSize={16} />
                     <Text style={styles.prodChipText} numberOfLines={1}>
                       {p.name}
                     </Text>
                   </TouchableOpacity>
                 );
               })}
-            </ScrollView>
+            </HorizontalScroll>
           )}
 
           <TouchableOpacity style={styles.goLiveBtn} onPress={handleGoLive} disabled={starting}>
@@ -300,22 +382,63 @@ export function SellerStudioScreen() {
             )}
           />
 
-          <Text style={styles.pinHeading}>Tap a product to start a 90s Live Auction:</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-            {products.map((p) => (
-              <TouchableOpacity
-                key={p.id}
-                style={styles.pinCard}
-                onPress={() => handleLaunchTimedAuction(p)}
-              >
-                <Text style={{ fontSize: 22 }}>{p.image || '📦'}</Text>
-                <Text style={styles.pinName} numberOfLines={1}>
-                  {p.name}
+          {statusNotice && (
+            <View style={styles.noticePill}>
+              <Text style={styles.noticeText}>{statusNotice}</Text>
+            </View>
+          )}
+
+          {activeStream.auction && (
+            <View style={styles.activeAuctionCard}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.activeAuctionTag}>
+                  {activeStream.auction.status === 'Ended' ? 'AUCTION ENDED' : 'LIVE AUCTION RUNNING'}
                 </Text>
-                <Text style={styles.pinAction}>Start Auction</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
+                <Text style={styles.activeAuctionTitle} numberOfLines={1}>
+                  {activeStream.featured_product?.name || activeStream.auction.product_name || 'Featured Item'}
+                </Text>
+                <Text style={styles.activeAuctionBid}>
+                  Current Bid: ${Number(activeStream.auction.current_bid || activeStream.auction.starting_price).toFixed(2)}
+                  {activeStream.auction.winner_name ? ` (${activeStream.auction.winner_name})` : ''}
+                </Text>
+              </View>
+              {activeStream.auction.status !== 'Ended' && (
+                <View style={{ alignItems: 'flex-end', gap: 6 }}>
+                  {auctionCountdown ? (
+                    <View style={styles.timerBadge}>
+                      <Text style={styles.timerText}>{auctionCountdown}</Text>
+                    </View>
+                  ) : null}
+                  <TouchableOpacity style={styles.endAucBtn} onPress={handleEndAuctionEarly}>
+                    <Text style={styles.endAucText}>End Auction</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          )}
+
+          <Text style={styles.pinHeading}>Tap a product to start a 90s Live Auction:</Text>
+          <HorizontalScroll contentContainerStyle={{ gap: 8 }}>
+            {products.map((p) => {
+              const isLaunching = launchingAuctionId === p.id;
+              return (
+                <TouchableOpacity
+                  key={p.id}
+                  style={styles.pinCard}
+                  disabled={isLaunching}
+                  onPress={() => handleLaunchTimedAuction(p)}
+                >
+                  <ProductVisual source={p.image} emojiSize={22} />
+                  <Text style={styles.pinName} numberOfLines={1}>
+                    {p.name}
+                  </Text>
+                  <Text style={styles.pinAction}>
+                    {isLaunching ? 'Starting...' : 'Start Auction'}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </HorizontalScroll>
 
           <TouchableOpacity style={styles.endBtn} onPress={handleEndStream}>
             <Text style={styles.endBtnText}>End Live Stream</Text>
@@ -516,6 +639,69 @@ const styles = StyleSheet.create({
     color: COLORS.yellow,
     fontSize: 11,
     fontWeight: '800',
+  },
+  noticePill: {
+    backgroundColor: 'rgba(52, 199, 89, 0.16)',
+    borderWidth: 1,
+    borderColor: COLORS.green,
+    borderRadius: RADIUS.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  noticeText: {
+    color: '#A6F4C5',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  activeAuctionCard: {
+    backgroundColor: 'rgba(34, 34, 42, 0.96)',
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.yellow,
+    padding: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  activeAuctionTag: {
+    color: COLORS.yellow,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  activeAuctionTitle: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  activeAuctionBid: {
+    color: COLORS.green,
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  timerBadge: {
+    backgroundColor: COLORS.liveRed,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  timerText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  endAucBtn: {
+    backgroundColor: '#2E2E36',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+  },
+  endAucText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
   },
   endBtn: {
     height: 46,

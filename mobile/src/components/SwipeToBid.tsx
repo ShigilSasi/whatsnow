@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   runOnJS,
@@ -13,14 +13,20 @@ import { COLORS } from '../theme/whatnot';
 interface SwipeToBidProps {
   amountLabel: string;
   disabled?: boolean;
+  disabledLabel?: string;
   onBidConfirmed: () => void;
 }
 
-const TRACK_WIDTH = 230;
+const TRACK_WIDTH = 225;
 const THUMB_SIZE = 46;
 const MAX_TRANSLATE = TRACK_WIDTH - THUMB_SIZE - 8;
 
-export function SwipeToBid({ amountLabel, disabled = false, onBidConfirmed }: SwipeToBidProps) {
+export function SwipeToBid({
+  amountLabel,
+  disabled = false,
+  disabledLabel = 'Auction Ended',
+  onBidConfirmed,
+}: SwipeToBidProps) {
   const translateX = useSharedValue(0);
 
   const panGesture = useMemo(
@@ -32,7 +38,7 @@ export function SwipeToBid({ amountLabel, disabled = false, onBidConfirmed }: Sw
           translateX.value = next;
         })
         .onEnd(() => {
-          if (translateX.value >= MAX_TRANSLATE * 0.72) {
+          if (translateX.value >= MAX_TRANSLATE * 0.65) {
             runOnJS(onBidConfirmed)();
           }
           translateX.value = withSpring(0, { damping: 16, stiffness: 180 });
@@ -46,12 +52,27 @@ export function SwipeToBid({ amountLabel, disabled = false, onBidConfirmed }: Sw
 
   return (
     <View style={[styles.track, disabled && styles.trackDisabled]}>
-      <Text style={styles.label}>
-        {disabled ? 'Auction Ended' : `Bid ${amountLabel} →`}
-      </Text>
+      <TouchableOpacity
+        activeOpacity={0.85}
+        disabled={disabled}
+        onPress={() => {
+          if (Platform.OS === 'web' && !disabled) {
+            onBidConfirmed();
+          }
+        }}
+        style={styles.labelHit}
+      >
+        <Text style={[styles.label, disabled && styles.labelDisabled]}>
+          {disabled ? disabledLabel : `Bid ${amountLabel} →`}
+        </Text>
+      </TouchableOpacity>
       <GestureDetector gesture={panGesture}>
         <Animated.View style={[styles.thumb, thumbStyle]}>
-          <Ionicons name="chevron-forward" size={20} color={COLORS.yellowText} />
+          <Ionicons
+            name="chevron-forward"
+            size={20}
+            color={disabled ? COLORS.textMuted : COLORS.yellowText}
+          />
         </Animated.View>
       </GestureDetector>
     </View>
@@ -71,12 +92,21 @@ const styles = StyleSheet.create({
   trackDisabled: {
     backgroundColor: COLORS.surfaceLight,
   },
+  labelHit: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingLeft: 48,
+    paddingRight: 10,
+  },
   label: {
     color: COLORS.yellowText,
     fontWeight: '800',
-    fontSize: 15,
+    fontSize: 14,
     textAlign: 'center',
-    paddingLeft: 32,
+  },
+  labelDisabled: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
   },
   thumb: {
     position: 'absolute',

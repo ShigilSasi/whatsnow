@@ -130,7 +130,7 @@ def initialize_database():
                 ON public.bids(auction_id)
             """)
 
-            # Shipping & delivery columns on orders
+            # Shipping, auction & payment columns on orders
             cursor.execute("""
                 ALTER TABLE public.orders
                 ADD COLUMN IF NOT EXISTS tracking_number TEXT,
@@ -138,7 +138,10 @@ def initialize_database():
                 ADD COLUMN IF NOT EXISTS estimated_delivery TIMESTAMPTZ,
                 ADD COLUMN IF NOT EXISTS shipping_notes TEXT,
                 ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-                ADD COLUMN IF NOT EXISTS auction_id BIGINT
+                ADD COLUMN IF NOT EXISTS auction_id BIGINT,
+                ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'UPI',
+                ADD COLUMN IF NOT EXISTS payment_status TEXT NOT NULL DEFAULT 'Paid',
+                ADD COLUMN IF NOT EXISTS transaction_ref TEXT
             """)
 
             # Order tracking timeline events
@@ -257,6 +260,35 @@ def initialize_database():
                     data BYTEA NOT NULL,
                     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
                 )
+            """)
+
+            # Built-in transaction & seller payout ledger
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS public.transactions (
+                    id BIGSERIAL PRIMARY KEY,
+                    txn_ref TEXT NOT NULL UNIQUE,
+                    order_id BIGINT REFERENCES public.orders(id) ON DELETE CASCADE,
+                    buyer_id BIGINT REFERENCES public.users(id) ON DELETE SET NULL,
+                    seller_id BIGINT REFERENCES public.users(id) ON DELETE SET NULL,
+                    txn_type TEXT NOT NULL DEFAULT 'order_payment',
+                    payment_method TEXT NOT NULL DEFAULT 'UPI',
+                    payment_status TEXT NOT NULL DEFAULT 'Paid',
+                    gross_amount NUMERIC(12, 2) NOT NULL,
+                    platform_fee NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                    seller_net_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                    notes TEXT DEFAULT '',
+                    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_transactions_seller_id
+                ON public.transactions(seller_id)
+            """)
+
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_transactions_buyer_id
+                ON public.transactions(buyer_id)
             """)
 
             # Insert sample products if the table is empty

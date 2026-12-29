@@ -18,6 +18,7 @@ import { WhatnotLogo } from '../../components/WhatnotLogo';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, RADIUS, SPACING } from '../../theme/whatnot';
 import { UserRole } from '../../types/models';
+import { showNotice } from '../../utils/notify';
 
 export function AuthScreen() {
   const { login, register, apiUrl, setApiUrl } = useAuth();
@@ -46,15 +47,15 @@ export function AuthScreen() {
 
   const handleSubmit = async () => {
     if (!email.trim() || !password) {
-      Alert.alert('Missing fields', 'Please enter your email and password.');
+      showNotice('Missing fields', 'Please enter your email and password.');
       return;
     }
     if (mode === 'register' && !name.trim()) {
-      Alert.alert('Missing name', 'Please enter your display name.');
+      showNotice('Missing name', 'Please enter your display name.');
       return;
     }
     if (mode === 'register' && password.length < 8) {
-      Alert.alert('Weak password', 'Password must be at least 8 characters.');
+      showNotice('Weak password', 'Password must be at least 8 characters.');
       return;
     }
 
@@ -67,7 +68,7 @@ export function AuthScreen() {
       }
       setModalVisible(false);
     } catch (err: any) {
-      Alert.alert('Authentication failed', err?.message || 'Unable to connect to server');
+      showNotice('Authentication failed', err?.message || 'Unable to connect to server');
     } finally {
       setSubmitting(false);
     }

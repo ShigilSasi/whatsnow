@@ -100,9 +100,11 @@ export function AdminDashboardScreen() {
           <View style={styles.kpiCard}>
             <Ionicons name="trending-up" size={20} color={COLORS.green} />
             <Text style={[styles.kpiValue, { color: COLORS.green }]}>
-              ${Number(kpis?.platform_commission_estimate || 0).toLocaleString()}
+              ${Number(kpis?.platform_commission_collected ?? kpis?.platform_commission_estimate ?? 0).toLocaleString()}
             </Text>
-            <Text style={styles.kpiLabel}>Est. Commission (5%)</Text>
+            <Text style={styles.kpiLabel}>
+              Fee Collected • Paid ${Number(kpis?.paid_gmv || 0).toFixed(0)} / COD ${Number(kpis?.pending_cod_gmv || 0).toFixed(0)}
+            </Text>
           </View>
 
           <View style={styles.kpiCard}>
@@ -232,6 +234,40 @@ export function AdminDashboardScreen() {
               <Text style={styles.orderAmt}>${Number(ord.total_amount).toFixed(2)}</Text>
             </View>
           ))}
+        </View>
+
+        {/* Recent Transactions Ledger */}
+        <View style={styles.chartCard}>
+          <View style={styles.chartHeader}>
+            <Text style={styles.chartTitle}>Recent Transactions Ledger</Text>
+            <Text style={styles.chartBadge}>{kpis?.transactions_count || 0} total</Text>
+          </View>
+          {(data?.recent_transactions || []).length === 0 ? (
+            <Text style={styles.emptyChart}>No transactions recorded yet.</Text>
+          ) : (
+            (data?.recent_transactions || []).slice(0, 8).map((txn) => (
+              <View key={txn.id} style={styles.orderRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.orderTitle}>
+                    {txn.txn_ref} • {txn.payment_method} ({txn.payment_status})
+                  </Text>
+                  <Text style={styles.orderSub}>
+                    {txn.txn_type === 'seller_withdrawal'
+                      ? `Withdrawal by ${txn.seller_name || 'Seller'}`
+                      : `${txn.buyer_name || 'Buyer'} → ${txn.seller_name || 'Platform'} (Fee $${Number(txn.platform_fee).toFixed(2)})`}
+                  </Text>
+                </View>
+                <Text
+                  style={[
+                    styles.orderAmt,
+                    txn.txn_type === 'seller_withdrawal' && { color: '#FF7B7B' },
+                  ]}
+                >
+                  ${Number(txn.gross_amount).toFixed(2)}
+                </Text>
+              </View>
+            ))
+          )}
         </View>
       </ScrollView>
     </SafeAreaView>

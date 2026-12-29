@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Alert,
   Modal,
@@ -11,7 +11,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
+import { apiRequest } from '../../config/api';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, RADIUS, SPACING } from '../../theme/whatnot';
 
@@ -20,10 +21,26 @@ interface AccountScreenProps {
 }
 
 export function AccountScreen({ onOpenSellModal }: AccountScreenProps) {
-  const { user, logout, apiUrl, setApiUrl } = useAuth();
+  const { user, token, logout, apiUrl, setApiUrl } = useAuth();
   const navigation = useNavigation<any>();
+  const isFocused = useIsFocused();
   const [serverModalOpen, setServerModalOpen] = useState(false);
   const [serverUrlInput, setServerUrlInput] = useState(apiUrl);
+  const [sellerAvail, setSellerAvail] = useState<number>(0);
+  const [buyerSpent, setBuyerSpent] = useState<number>(0);
+
+  useEffect(() => {
+    if (!isFocused || !token) return;
+    apiRequest<{ summary: any }>(apiUrl, '/api/transactions/my', { token })
+      .then((res) => {
+        if (user?.role === 'seller' && res.summary) {
+          setSellerAvail(Number(res.summary.available_balance || 0));
+        } else if (user?.role === 'buyer' && res.summary) {
+          setBuyerSpent(Number(res.summary.total_paid || 0));
+        }
+      })
+      .catch(() => {});
+  }, [apiUrl, isFocused, token, user?.role]);
 
   const initial = (user?.name || 'S').charAt(0).toUpperCase();
   const role = user?.role || 'buyer';
@@ -168,19 +185,19 @@ export function AccountScreen({ onOpenSellModal }: AccountScreenProps) {
             <>
               <TouchableOpacity
                 style={styles.quickCard}
-                onPress={() => Alert.alert('Referrals & Credits', 'Current Balance: $0.00')}
+                onPress={() => navigation.navigate('Activity')}
               >
-                <Ionicons name="people-outline" size={22} color="#FFFFFF" />
-                <Text style={styles.quickTitle}>Referrals & Credits</Text>
-                <Text style={styles.quickGreen}>Balance: $0.00</Text>
+                <Ionicons name="card-outline" size={22} color="#FFFFFF" />
+                <Text style={styles.quickTitle}>Total Spent</Text>
+                <Text style={styles.quickGreen}>Paid: ${buyerSpent.toFixed(2)}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.quickCard}
-                onPress={() => Alert.alert('My Rewards', 'No active coupons yet.')}
+                onPress={() => Alert.alert('Referrals & Credits', 'Current Balance: $0.00')}
               >
                 <Ionicons name="ribbon-outline" size={22} color="#FFFFFF" />
-                <Text style={styles.quickTitle}>My Rewards</Text>
-                <Text style={styles.quickMuted}>View Coupons</Text>
+                <Text style={styles.quickTitle}>Rewards & Credits</Text>
+                <Text style={styles.quickMuted}>Balance: $0.00</Text>
               </TouchableOpacity>
             </>
           )}
@@ -193,7 +210,7 @@ export function AccountScreen({ onOpenSellModal }: AccountScreenProps) {
               >
                 <Ionicons name="wallet-outline" size={22} color="#FFFFFF" />
                 <Text style={styles.quickTitle}>Payout Balance</Text>
-                <Text style={styles.quickGreen}>Instant Ready</Text>
+                <Text style={styles.quickGreen}>${sellerAvail.toFixed(2)} Available</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.quickCard}

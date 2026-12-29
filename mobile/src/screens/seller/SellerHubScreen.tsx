@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useIsFocused } from '@react-navigation/native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { HorizontalScroll } from '../../components/HorizontalScroll';
@@ -21,17 +22,32 @@ import { ProductVisual } from '../../components/ProductVisual';
 import { apiRequest } from '../../config/api';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, RADIUS, SELLER_CATEGORIES, SPACING } from '../../theme/whatnot';
-import { Order, Product } from '../../types/models';
+import { Order, Product, SellerPayoutSummary, TransactionRecord } from '../../types/models';
+import { showNotice } from '../../utils/notify';
 
 const QUICK_EMOJIS = ['🎧', '⌚', '👟', '📱', '🧥', '💍', '🎮', '🃏', '💄', '📦'];
 
 export function SellerHubScreen() {
   const { apiUrl, token } = useAuth();
-  const [tab, setTab] = useState<'Products' | 'Orders'>('Products');
+  const isFocused = useIsFocused();
+  const [tab, setTab] = useState<'Products' | 'Orders' | 'Payouts'>('Products');
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [txns, setTxns] = useState<TransactionRecord[]>([]);
+  const [payoutSummary, setPayoutSummary] = useState<SellerPayoutSummary>({
+    total_earned: 0,
+    pending_cod_balance: 0,
+    total_fees_paid: 0,
+    total_withdrawn: 0,
+    available_balance: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [withdrawDest, setWithdrawDest] = useState('');
+  const [withdrawing, setWithdrawing] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
@@ -48,16 +64,25 @@ export function SellerHubScreen() {
   const loadData = useCallback(async () => {
     if (!token) return;
     try {
-      const [prodRes, ordRes] = await Promise.all([
+      const [prodRes, ordRes, txnRes] = await Promise.all([
         apiRequest<{ products: Product[] }>(apiUrl, '/api/seller/products', { token }).catch(
           () => ({ products: [] })
         ),
         apiRequest<{ orders: Order[] }>(apiUrl, '/api/seller/orders', { token }).catch(() => ({
           orders: [],
         })),
+        apiRequest<{ summary: SellerPayoutSummary; transactions: TransactionRecord[] }>(
+          apiUrl,
+          '/api/transactions/my',
+          { token }
+        ).catch(() => ({ summary: null, transactions: [] })),
       ]);
       setProducts(prodRes.products || []);
       setOrders(ordRes.orders || []);
+      setTxns(txnRes.transactions || []);
+      if (txnRes.summary) {
+        setPayoutSummary(txnRes.summary);
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -65,8 +90,10 @@ export function SellerHubScreen() {
   }, [apiUrl, token]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (isFocused) {
+      loadData();
+    }
+  }, [isFocused, loadData]);
 
   const openAddModal = () => {
     setEditingProduct(null);
@@ -94,11 +121,11 @@ export function SellerHubScreen() {
     const parsedPrice = Number(price);
     const parsedStock = Number(stock);
     if (!name.trim() || !parsedPrice || parsedPrice <= 0) {
-      Alert.alert('Invalid product', 'Enter a product name and a price greater than 0.');
+      showNotice('Invalid product', 'Enter a product name and a price greater than 0.');
       return;
     }
     if (Number.isNaN(parsedStock) || parsedStock < 0) {
-      Alert.alert('Invalid stock', 'Stock must be 0 or more.');
+      showNotice('Invalid stock', 'Stock must be 0 or more.');
       return;
     }
 
@@ -129,7 +156,7 @@ export function SellerHubScreen() {
       setModalOpen(false);
       await loadData();
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Could not save product');
+      showNotice('Error', err?.message || 'Could not save product');
     } finally {
       setSaving(false);
     }
@@ -232,9 +259,9 @@ export function SellerHubScreen() {
           ends_at: endsAt,
         },
       });
-      Alert.alert('Auction Posted!', `"${product.name}" is now open for 15-minute bidding.`);
+      showNotice('Auction Posted!', `"${product.name}" is now open for 15-minute bidding.`);
     } catch (err: any) {
-      Alert.alert('Auction Error', err?.message || 'Could not create auction');
+      showNotice('Auction Error', err?.message || 'Could not create auction');
     }
   };
 
@@ -256,12 +283,40 @@ export function SellerHubScreen() {
     }
   };
 
+  const handleWithdraw = async () => {
+    const amt = Number(withdrawAmount);
+    if (!amt || amt <= 0) {
+      Alert.alert('Invalid amount', 'Enter a withdrawal amount greater than 0.');
+      return;
+    }
+    setWithdrawing(true);
+    try {
+      const res = await apiRequest<{ message: string }>(apiUrl, '/api/seller/withdraw', {
+        method: 'POST',
+        token,
+        body: {
+          amount: amt,
+          method: 'UPI / Bank',
+          destination: withdrawDest.trim() || 'Default Bank Account',
+        },
+      });
+      setWithdrawOpen(false);
+      setWithdrawAmount('');
+      await loadData();
+      showNotice('Withdrawal Initiated', res.message);
+    } catch (err: any) {
+      showNotice('Withdrawal failed', err?.message || 'Could not withdraw funds');
+    } finally {
+      setWithdrawing(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>Seller Catalog</Text>
-          <Text style={styles.subtitle}>Post products for Buy Now or Live Shows</Text>
+          <Text style={styles.subtitle}>Post products, fulfill orders & withdraw earnings</Text>
         </View>
         {tab === 'Products' && (
           <TouchableOpacity style={styles.addBtn} onPress={openAddModal}>
@@ -269,20 +324,37 @@ export function SellerHubScreen() {
             <Text style={styles.addBtnText}>Post Product</Text>
           </TouchableOpacity>
         )}
+        {tab === 'Payouts' && (
+          <TouchableOpacity
+            style={[styles.addBtn, payoutSummary.available_balance <= 0 && { opacity: 0.5 }]}
+            disabled={payoutSummary.available_balance <= 0}
+            onPress={() => {
+              setWithdrawAmount(String(payoutSummary.available_balance));
+              setWithdrawOpen(true);
+            }}
+          >
+            <Ionicons name="wallet-outline" size={16} color={COLORS.yellowText} />
+            <Text style={styles.addBtnText}>Withdraw</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       <View style={styles.tabs}>
-        {(['Products', 'Orders'] as const).map((t) => {
+        {(['Products', 'Orders', 'Payouts'] as const).map((t) => {
           const active = tab === t;
+          const label =
+            t === 'Products'
+              ? `Products (${products.length})`
+              : t === 'Orders'
+                ? `Orders (${orders.length})`
+                : `Payouts ($${payoutSummary.available_balance.toFixed(0)})`;
           return (
             <TouchableOpacity
               key={t}
               style={[styles.tabBtn, active && styles.tabBtnActive]}
               onPress={() => setTab(t)}
             >
-              <Text style={[styles.tabText, active && styles.tabTextActive]}>
-                {t} ({t === 'Products' ? products.length : orders.length})
-              </Text>
+              <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
             </TouchableOpacity>
           );
         })}
@@ -363,7 +435,7 @@ export function SellerHubScreen() {
             </View>
           )}
         />
-      ) : (
+      ) : tab === 'Orders' ? (
         <FlatList
           style={{ flex: 1 }}
           data={orders}
@@ -395,8 +467,14 @@ export function SellerHubScreen() {
                     Order #{item.id} • {item.customer_name || 'Buyer'}
                   </Text>
                   <Text style={styles.cardSub}>
-                    Status: {item.status} • ${Number(item.total_amount).toFixed(2)}
+                    {item.status} • ${Number(item.total_amount).toFixed(2)}
+                    {item.payment_method ? ` • ${item.payment_method} (${item.payment_status || 'Paid'})` : ''}
                   </Text>
+                  {item.transaction_ref ? (
+                    <Text style={[styles.cardDesc, { color: COLORS.accentBlue }]}>
+                      Ref: {item.transaction_ref}
+                    </Text>
+                  ) : null}
                   {item.city ? (
                     <Text style={styles.cardDesc}>
                       Ship to: {item.address}, {item.city} {item.pincode}
@@ -421,6 +499,88 @@ export function SellerHubScreen() {
               </View>
             </View>
           )}
+        />
+      ) : (
+        <FlatList
+          style={{ flex: 1 }}
+          data={txns}
+          keyExtractor={(item) => String(item.id)}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                loadData();
+              }}
+              tintColor={COLORS.yellow}
+            />
+          }
+          contentContainerStyle={styles.listPad}
+          ListHeaderComponent={
+            <View style={styles.payoutGrid}>
+              <View style={styles.payoutCard}>
+                <Text style={styles.payoutLabel}>Available Balance</Text>
+                <Text style={[styles.payoutVal, { color: COLORS.green }]}>
+                  ${payoutSummary.available_balance.toFixed(2)}
+                </Text>
+              </View>
+              <View style={styles.payoutCard}>
+                <Text style={styles.payoutLabel}>Pending COD</Text>
+                <Text style={[styles.payoutVal, { color: COLORS.yellow }]}>
+                  ${payoutSummary.pending_cod_balance.toFixed(2)}
+                </Text>
+              </View>
+              <View style={styles.payoutCard}>
+                <Text style={styles.payoutLabel}>Total Earned (Net)</Text>
+                <Text style={styles.payoutVal}>${payoutSummary.total_earned.toFixed(2)}</Text>
+              </View>
+              <View style={styles.payoutCard}>
+                <Text style={styles.payoutLabel}>Withdrawn</Text>
+                <Text style={styles.payoutVal}>${payoutSummary.total_withdrawn.toFixed(2)}</Text>
+              </View>
+            </View>
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyTitle}>No transactions yet</Text>
+              <Text style={styles.emptySub}>
+                Earnings from Buy Now & live auction sales appear here with automatic 5% fee breakdown.
+              </Text>
+            </View>
+          }
+          renderItem={({ item }) => {
+            const isWithdrawal = item.txn_type === 'seller_withdrawal';
+            return (
+              <View style={styles.card}>
+                <View style={styles.cardTop}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}>
+                      {isWithdrawal ? 'Payout Withdrawal' : `Sale (${item.payment_method})`} • {item.txn_ref}
+                    </Text>
+                    <Text style={styles.cardSub}>
+                      {item.payment_status}
+                      {!isWithdrawal && item.buyer_name ? ` • Buyer: ${item.buyer_name}` : ''}
+                    </Text>
+                    {!isWithdrawal ? (
+                      <Text style={styles.cardDesc}>
+                        Gross ${Number(item.gross_amount).toFixed(2)} − Fee ${Number(item.platform_fee).toFixed(2)}
+                      </Text>
+                    ) : (
+                      <Text style={styles.cardDesc}>{item.notes}</Text>
+                    )}
+                  </View>
+                  <Text
+                    style={[
+                      styles.price,
+                      { color: isWithdrawal ? '#FF7B7B' : COLORS.green },
+                    ]}
+                  >
+                    {isWithdrawal ? '-' : '+'}${Number(item.seller_net_amount).toFixed(2)}
+                  </Text>
+                </View>
+              </View>
+            );
+          }}
         />
       )}
 
@@ -559,6 +719,50 @@ export function SellerHubScreen() {
                 )}
               </TouchableOpacity>
             </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={withdrawOpen} transparent animationType="slide">
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHead}>
+              <Text style={styles.modalTitle}>Withdraw Seller Earnings</Text>
+              <TouchableOpacity onPress={() => setWithdrawOpen(false)}>
+                <Ionicons name="close" size={22} color="#FFFFFF" />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.cardSub}>
+              Available to withdraw: ${payoutSummary.available_balance.toFixed(2)}
+            </Text>
+            <Text style={styles.label}>Amount ($)</Text>
+            <TextInput
+              style={styles.input}
+              value={withdrawAmount}
+              onChangeText={setWithdrawAmount}
+              keyboardType="numeric"
+              placeholder="Amount"
+              placeholderTextColor={COLORS.textMuted}
+            />
+            <Text style={styles.label}>UPI ID / Bank Account</Text>
+            <TextInput
+              style={styles.input}
+              value={withdrawDest}
+              onChangeText={setWithdrawDest}
+              placeholder="e.g. seller@okaxis or HDFC ****1234"
+              placeholderTextColor={COLORS.textMuted}
+            />
+            <TouchableOpacity
+              style={styles.saveBtn}
+              onPress={handleWithdraw}
+              disabled={withdrawing}
+            >
+              {withdrawing ? (
+                <ActivityIndicator color={COLORS.yellowText} />
+              ) : (
+                <Text style={styles.saveBtnText}>Confirm Withdrawal</Text>
+              )}
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>
@@ -733,4 +937,15 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   saveBtnText: { color: COLORS.yellowText, fontWeight: '800', fontSize: 15 },
+  payoutGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 8 },
+  payoutCard: {
+    width: '48.5%',
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  payoutLabel: { color: COLORS.textSecondary, fontSize: 11, fontWeight: '700' },
+  payoutVal: { color: '#FFFFFF', fontSize: 19, fontWeight: '900', marginTop: 4 },
 });

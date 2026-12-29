@@ -16,12 +16,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { LiveBadge } from '../../components/LiveBadge';
+import { PaymentSelector } from '../../components/PaymentSelector';
+import { ProductVisual } from '../../components/ProductVisual';
 import { StreamMediaView } from '../../components/StreamMediaView';
 import { SwipeToBid } from '../../components/SwipeToBid';
 import { apiRequest, buildWsUrl } from '../../config/api';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, RADIUS, SPACING } from '../../theme/whatnot';
-import { LiveStream, StreamMessage } from '../../types/models';
+import { LiveStream, PaymentMethod, StreamMessage } from '../../types/models';
+import { showNotice } from '../../utils/notify';
 
 export function LiveRoomScreen() {
   const { apiUrl, token, user } = useAuth();
@@ -36,15 +39,20 @@ export function LiveRoomScreen() {
   const [currentBid, setCurrentBid] = useState<number>(0);
   const [auctionStatus, setAuctionStatus] = useState<string>('');
   const [highestBidder, setHighestBidder] = useState<string | null>(null);
+  const [winnerId, setWinnerId] = useState<number | null>(null);
+  const [winClaimed, setWinClaimed] = useState(false);
   const [countdown, setCountdown] = useState<string>('');
   const [chatText, setChatText] = useState('');
   const [saved, setSaved] = useState(false);
   const [floatingReaction, setFloatingReaction] = useState<string | null>(null);
+  const [checkoutMode, setCheckoutMode] = useState<'buy' | 'claim'>('buy');
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [phone, setPhone] = useState('9876543210');
   const [address, setAddress] = useState('221B Baker Street');
   const [city, setCity] = useState('Bengaluru');
   const [pincode, setPincode] = useState('560001');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('UPI');
+  const [paymentDetails, setPaymentDetails] = useState('');
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
@@ -60,6 +68,8 @@ export function LiveRoomScreen() {
         setCurrentBid(Number(data.auction.current_bid || data.auction.starting_price || 1));
         setAuctionStatus(data.auction.status);
         setHighestBidder(data.auction.winner_name || null);
+        setWinnerId(data.auction.winner_id ?? null);
+        setWinClaimed(Boolean(data.auction.claimed_order_id));
       }
     } catch (err: any) {
       Alert.alert('Stream unavailable', err?.message || 'Could not load live stream.');
@@ -107,6 +117,9 @@ export function LiveRoomScreen() {
           if (msg.auction) {
             setCurrentBid(Number(msg.auction.current_bid || msg.auction.starting_price || 1));
             setAuctionStatus(msg.auction.status);
+            setHighestBidder(msg.auction.winner_name || null);
+            setWinnerId(msg.auction.winner_id ?? null);
+            setWinClaimed(Boolean(msg.auction.claimed_order_id));
           }
         } else if (msg.type === 'auction_bid_update' && msg.data) {
           setCurrentBid(Number(msg.data.current_bid));
@@ -115,7 +128,17 @@ export function LiveRoomScreen() {
           setAuctionStatus('Active');
         } else if (msg.type === 'auction_ended') {
           setAuctionStatus('Ended');
+          setWinnerId(msg.winner_id ?? null);
           if (msg.winner_name) setHighestBidder(msg.winner_name);
+          if (msg.final_price !== undefined && msg.final_price !== null) {
+            setCurrentBid(Number(msg.final_price));
+          }
+          if (user?.id && msg.winner_id === user.id) {
+            showNotice(
+              '🏆 You Won the Auction!',
+              `Congratulations! You won for $${Number(msg.final_price ?? currentBid).toFixed(2)}. Tap "Pay & Claim Win" below to complete checkout.`
+            );
+          }
         }
       } catch {
         // Ignore malformed payloads
@@ -131,8 +154,8 @@ export function LiveRoomScreen() {
   // Auction countdown timer
   useEffect(() => {
     const endsAt = stream?.auction?.ends_at;
-    if (!endsAt) {
-      setCountdown('');
+    if (!endsAt || auctionStatus === 'Ended') {
+      setCountdown(auctionStatus === 'Ended' ? 'SOLD' : '');
       return;
     }
     const tick = () => {
@@ -148,15 +171,19 @@ export function LiveRoomScreen() {
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [stream?.auction?.ends_at]);
+  }, [stream?.auction?.ends_at, auctionStatus]);
 
   const isBuyer = user?.role === 'buyer';
-  const nextBidAmount = Math.ceil(currentBid + 5);
+  const didWinAuction =
+    auctionStatus === 'Ended' &&
+    Boolean(user) &&
+    (winnerId === user?.id || (!winnerId && highestBidder === user?.name));
+  const nextBidAmount = Math.ceil(currentBid + 100);
 
   const handlePlaceBid = async () => {
     if (!stream?.auction) return;
     if (!isBuyer) {
-      Alert.alert('Buyer Only', 'Only Buyer accounts can place bids in live auctions.');
+      showNotice('Buyer Only', 'Only Buyer accounts can place bids in live auctions.');
       return;
     }
     try {
@@ -172,22 +199,62 @@ export function LiveRoomScreen() {
       setCurrentBid(Number(res.current_bid));
       setHighestBidder(user?.name || 'You');
     } catch (err: any) {
-      Alert.alert('Bid rejected', err?.message || 'Could not place bid');
+      showNotice('Bid rejected', err?.message || 'Could not place bid');
     }
   };
 
   const handleBuyNow = async () => {
     if (!isBuyer) {
-      Alert.alert('Buyer Only', 'Only Buyer accounts can purchase products.');
+      showNotice('Buyer Only', 'Only Buyer accounts can purchase products.');
       return;
     }
+    if (checkoutMode === 'claim') {
+      if (!stream?.auction) return;
+      setSubmitting(true);
+      try {
+        const res = await apiRequest<{
+          order_id: number;
+          transaction_ref: string;
+          payment_method: string;
+          payment_status: string;
+        }>(apiUrl, `/api/auctions/${stream.auction.id}/checkout`, {
+          method: 'POST',
+          token,
+          body: {
+            phone,
+            address,
+            city,
+            pincode,
+            payment_method: paymentMethod,
+            payment_details: paymentDetails.trim(),
+          },
+        });
+        setWinClaimed(true);
+        setCheckoutOpen(false);
+        showNotice(
+          '🏆 Win Claimed!',
+          `Order #${res.order_id} (${res.payment_method} • ${res.payment_status})\nRef: ${res.transaction_ref}`
+        );
+      } catch (err: any) {
+        showNotice('Claim failed', err?.message || 'Unable to claim won auction');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (!stream?.featured_product) {
-      Alert.alert('No product pinned', 'Wait for the seller to pin a product.');
+      showNotice('No product pinned', 'Wait for the seller to pin a product.');
       return;
     }
     setSubmitting(true);
     try {
-      const res = await apiRequest<{ order_id: number }>(apiUrl, '/api/orders', {
+      const res = await apiRequest<{
+        order_id: number;
+        transaction_ref: string;
+        payment_method: string;
+        payment_status: string;
+      }>(apiUrl, '/api/orders', {
         method: 'POST',
         token,
         body: {
@@ -195,13 +262,18 @@ export function LiveRoomScreen() {
           address,
           city,
           pincode,
+          payment_method: paymentMethod,
+          payment_details: paymentDetails.trim(),
           items: [{ product_id: stream.featured_product.id, quantity: 1 }],
         },
       });
       setCheckoutOpen(false);
-      Alert.alert('Order Confirmed!', `Order #${res.order_id} placed! Check Activity → Purchases.`);
+      showNotice(
+        'Order Confirmed!',
+        `Order #${res.order_id} (${res.payment_method} • ${res.payment_status})\nRef: ${res.transaction_ref}`
+      );
     } catch (err: any) {
-      Alert.alert('Checkout failed', err?.message || 'Unable to place order');
+      showNotice('Checkout failed', err?.message || 'Unable to place order');
     } finally {
       setSubmitting(false);
     }
@@ -340,7 +412,7 @@ export function LiveRoomScreen() {
         {(stream?.featured_product || stream?.auction) && (
           <View style={styles.productCard}>
             <View style={styles.productLeft}>
-              <Text style={styles.productEmoji}>{stream.featured_product?.image || '📦'}</Text>
+              <ProductVisual source={stream.featured_product?.image} emojiSize={28} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.productTitle} numberOfLines={1}>
                   {stream.featured_product?.name || stream.auction?.product_name}
@@ -365,14 +437,55 @@ export function LiveRoomScreen() {
           </View>
         )}
 
+        {/* Winner / Result Banner when Auction Ends */}
+        {stream?.auction && auctionStatus === 'Ended' && (
+          <View style={[styles.winnerBanner, didWinAuction && styles.winnerBannerSelf]}>
+            <Ionicons
+              name={didWinAuction ? 'trophy' : 'ribbon-outline'}
+              size={18}
+              color={didWinAuction ? COLORS.yellowText : COLORS.yellow}
+            />
+            <Text style={[styles.winnerBannerText, didWinAuction && { color: COLORS.yellowText }]}>
+              {didWinAuction
+                ? winClaimed
+                  ? `🏆 You won & claimed for $${Number(currentBid).toFixed(2)}!`
+                  : `🏆 YOU WON for $${Number(currentBid).toFixed(2)}! Tap Pay & Claim below.`
+                : highestBidder
+                  ? `🏆 Auction Won by @${highestBidder} at $${Number(currentBid).toFixed(2)}`
+                  : 'Auction Ended • No bids placed'}
+            </Text>
+          </View>
+        )}
+
         {/* Buyer-only Bidding & Buying Bar */}
         <View style={styles.buyerBar}>
           {stream?.auction ? (
-            <SwipeToBid
-              amountLabel={`$${nextBidAmount}`}
-              disabled={!isBuyer || auctionStatus === 'Ended'}
-              onBidConfirmed={handlePlaceBid}
-            />
+            didWinAuction && !winClaimed ? (
+              <TouchableOpacity
+                style={styles.claimWinBtn}
+                onPress={() => {
+                  setCheckoutMode('claim');
+                  setCheckoutOpen(true);
+                }}
+              >
+                <Text style={styles.claimWinText}>
+                  🏆 Pay & Claim Win (${Number(currentBid).toFixed(0)})
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <SwipeToBid
+                amountLabel={`$${nextBidAmount}`}
+                disabled={!isBuyer || auctionStatus === 'Ended'}
+                disabledLabel={
+                  !isBuyer
+                    ? 'Buyer Account Only'
+                    : winClaimed
+                      ? 'Win Claimed ✓'
+                      : 'Auction Ended'
+                }
+                onBidConfirmed={handlePlaceBid}
+              />
+            )
           ) : (
             <View style={styles.noAuctionPill}>
               <Text style={styles.noAuctionText}>Showcase Mode • Buy Direct</Text>
@@ -382,11 +495,14 @@ export function LiveRoomScreen() {
           {stream?.featured_product && (
             <TouchableOpacity
               style={[styles.buyNowBtn, !isBuyer && { opacity: 0.5 }]}
-              onPress={() =>
-                isBuyer
-                  ? setCheckoutOpen(true)
-                  : Alert.alert('Buyer Only', 'Only Buyer accounts can purchase items.')
-              }
+              onPress={() => {
+                if (!isBuyer) {
+                  showNotice('Buyer Only', 'Only Buyer accounts can purchase items.');
+                  return;
+                }
+                setCheckoutMode('buy');
+                setCheckoutOpen(true);
+              }}
             >
               <Text style={styles.buyNowText}>
                 Buy ${Number(stream.featured_product.price).toFixed(0)}
@@ -401,14 +517,18 @@ export function LiveRoomScreen() {
         <View style={styles.checkoutOverlay}>
           <View style={styles.checkoutCard}>
             <View style={styles.checkoutHeader}>
-              <Text style={styles.checkoutTitle}>Instant Express Checkout</Text>
+              <Text style={styles.checkoutTitle}>
+                {checkoutMode === 'claim' ? '🏆 Claim Won Auction' : 'Instant Express Checkout'}
+              </Text>
               <TouchableOpacity onPress={() => setCheckoutOpen(false)}>
                 <Ionicons name="close" size={22} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
             <Text style={styles.checkoutItem}>
-              {stream?.featured_product?.image} {stream?.featured_product?.name} — $
-              {Number(stream?.featured_product?.price || 0).toFixed(2)}
+              {stream?.featured_product?.name || stream?.auction?.product_name} — $
+              {Number(
+                checkoutMode === 'claim' ? currentBid : stream?.featured_product?.price || 0
+              ).toFixed(2)}
             </Text>
 
             <TextInput
@@ -441,6 +561,13 @@ export function LiveRoomScreen() {
                 placeholderTextColor={COLORS.textMuted}
               />
             </View>
+
+            <PaymentSelector
+              value={paymentMethod}
+              onChange={setPaymentMethod}
+              details={paymentDetails}
+              onDetailsChange={setPaymentDetails}
+            />
 
             <TouchableOpacity
               style={styles.confirmOrderBtn}
@@ -638,6 +765,40 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
+  },
+  winnerBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(26, 26, 32, 0.94)',
+    borderWidth: 1,
+    borderColor: COLORS.yellow,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  winnerBannerSelf: {
+    backgroundColor: COLORS.yellow,
+  },
+  winnerBannerText: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  claimWinBtn: {
+    width: 225,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: COLORS.yellow,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  claimWinText: {
+    color: COLORS.yellowText,
+    fontSize: 14,
+    fontWeight: '900',
   },
   noAuctionPill: {
     flex: 1,

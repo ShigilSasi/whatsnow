@@ -455,17 +455,17 @@ export function SellerHubScreen() {
 
                 <View style={styles.cardActions}>
                   <TouchableOpacity style={styles.actionPill} onPress={() => openEditModal(item)}>
-                    <Ionicons name="create-outline" size={14} color="#FFFFFF" />
+                    <Ionicons name="create-outline" size={14} color={COLORS.text} />
                     <Text style={styles.actionText}>Edit</Text>
                   </TouchableOpacity>
                   {activeAuction ? (
                     <TouchableOpacity
-                      style={[styles.actionPill, { backgroundColor: '#3A1E1E' }]}
+                      style={[styles.actionPill, { backgroundColor: '#FCEBED', borderColor: '#FAD4D8' }]}
                       disabled={isBusy}
                       onPress={() => handleEndProductAuction(item, activeAuction)}
                     >
-                      <Ionicons name="stop-circle-outline" size={14} color="#FF7B7B" />
-                      <Text style={[styles.actionText, { color: '#FF7B7B' }]}>
+                      <Ionicons name="stop-circle-outline" size={14} color={COLORS.liveRed} />
+                      <Text style={[styles.actionText, { color: COLORS.liveRed }]}>
                         {isBusy ? 'Closing...' : 'End Auction'}
                       </Text>
                     </TouchableOpacity>
@@ -475,8 +475,8 @@ export function SellerHubScreen() {
                       disabled={isBusy}
                       onPress={() => handleLaunchAuction(item)}
                     >
-                      <Ionicons name="hammer-outline" size={14} color={COLORS.yellow} />
-                      <Text style={[styles.actionText, { color: COLORS.yellow }]}>
+                      <Ionicons name="hammer-outline" size={14} color={COLORS.pink} />
+                      <Text style={[styles.actionText, { color: COLORS.pink }]}>
                         {isBusy ? 'Starting...' : 'Start Auction'}
                       </Text>
                     </TouchableOpacity>
@@ -485,8 +485,8 @@ export function SellerHubScreen() {
                     style={[styles.actionPill, styles.deletePill]}
                     onPress={() => handleDeleteProduct(item)}
                   >
-                    <Ionicons name="trash-outline" size={14} color="#FF7B7B" />
-                    <Text style={[styles.actionText, { color: '#FF7B7B' }]}>Remove</Text>
+                    <Ionicons name="trash-outline" size={14} color={COLORS.liveRed} />
+                    <Text style={[styles.actionText, { color: COLORS.liveRed }]}>Remove</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -630,7 +630,7 @@ export function SellerHubScreen() {
                   <Text
                     style={[
                       styles.price,
-                      { color: isWithdrawal ? '#FF7B7B' : COLORS.green },
+                      { color: isWithdrawal ? COLORS.liveRed : COLORS.green },
                     ]}
                   >
                     {isWithdrawal ? '-' : '+'}${Number(item.seller_net_amount).toFixed(2)}
@@ -650,7 +650,7 @@ export function SellerHubScreen() {
                 {editingProduct ? 'Edit Product' : 'Post Product for Sale'}
               </Text>
               <TouchableOpacity onPress={() => setModalOpen(false)}>
-                <Ionicons name="close" size={22} color="#FFFFFF" />
+                <Ionicons name="close" size={22} color={COLORS.text} />
               </TouchableOpacity>
             </View>
 
@@ -787,7 +787,7 @@ export function SellerHubScreen() {
             <View style={styles.modalHead}>
               <Text style={styles.modalTitle}>Withdraw Seller Earnings</Text>
               <TouchableOpacity onPress={() => setWithdrawOpen(false)}>
-                <Ionicons name="close" size={22} color="#FFFFFF" />
+                <Ionicons name="close" size={22} color={COLORS.text} />
               </TouchableOpacity>
             </View>
             <Text style={styles.cardSub}>
@@ -837,7 +837,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingVertical: 12,
   },
-  title: { color: '#FFFFFF', fontSize: 22, fontWeight: '800' },
+  title: { color: COLORS.text, fontSize: 22, fontWeight: '800' },
   subtitle: { color: COLORS.textSecondary, fontSize: 12, marginTop: 2 },
   addBtn: {
     flexDirection: 'row',
@@ -856,13 +856,13 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.sm,
     backgroundColor: COLORS.surface,
   },
-  tabBtnActive: { backgroundColor: '#FFFFFF' },
-  tabText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
-  tabTextActive: { color: '#111111' },
+  tabBtnActive: { backgroundColor: COLORS.pink },
+  tabText: { color: COLORS.text, fontWeight: '700', fontSize: 13 },
+  tabTextActive: { color: '#FFFFFF' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   listPad: { padding: SPACING.lg, gap: 12, paddingBottom: 28 },
   emptyBox: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 24, gap: 8 },
-  emptyTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '800' },
+  emptyTitle: { color: COLORS.text, fontSize: 17, fontWeight: '800' },
   emptySub: { color: COLORS.textSecondary, fontSize: 13, textAlign: 'center', lineHeight: 18 },
   card: {
     backgroundColor: COLORS.surface,
@@ -877,15 +877,17 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: RADIUS.md,
-    backgroundColor: '#2B2B30',
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
-  cardTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  cardTitle: { color: COLORS.text, fontSize: 14, fontWeight: '800' },
   cardSub: { color: COLORS.textSecondary, fontSize: 12, marginTop: 2 },
   cardDesc: { color: COLORS.textMuted, fontSize: 11, marginTop: 3 },
-  price: { color: COLORS.yellow, fontSize: 15, fontWeight: '900' },
+  price: { color: COLORS.pink, fontSize: 15, fontWeight: '900' },
   liveTag: {
     color: COLORS.green,
     fontSize: 9,
@@ -898,13 +900,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#2C2C30',
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     paddingHorizontal: 11,
     paddingVertical: 7,
     borderRadius: RADIUS.pill,
   },
-  deletePill: { backgroundColor: '#2B191B' },
-  actionText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+  deletePill: { backgroundColor: '#FCEBED', borderColor: '#FAD4D8' },
+  actionText: { color: COLORS.text, fontSize: 12, fontWeight: '700' },
   shipBtn: {
     backgroundColor: COLORS.yellow,
     paddingHorizontal: 12,
@@ -914,7 +918,7 @@ const styles = StyleSheet.create({
   shipBtnText: { color: COLORS.yellowText, fontSize: 12, fontWeight: '800' },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
+    backgroundColor: 'rgba(21,13,33,0.55)',
     justifyContent: 'flex-end',
     alignItems: 'center',
   },
@@ -922,21 +926,21 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 412,
     maxHeight: '88%',
-    backgroundColor: '#1B1B1E',
+    backgroundColor: COLORS.bg,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
     gap: 10,
   },
   modalHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  modalTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
+  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
   label: { color: COLORS.textSecondary, fontSize: 12, fontWeight: '700', marginTop: 4 },
   input: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    color: '#FFFFFF',
+    color: COLORS.text,
     height: 44,
     paddingHorizontal: 12,
     fontSize: 14,
@@ -948,9 +952,9 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: RADIUS.pill,
   },
-  catChipActive: { backgroundColor: '#FFFFFF' },
-  catChipText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
-  catChipTextActive: { color: '#111111' },
+  catChipActive: { backgroundColor: COLORS.pink },
+  catChipText: { color: COLORS.text, fontSize: 12, fontWeight: '700' },
+  catChipTextActive: { color: '#FFFFFF' },
   emojiChip: {
     width: 38,
     height: 38,
@@ -1005,5 +1009,5 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   payoutLabel: { color: COLORS.textSecondary, fontSize: 11, fontWeight: '700' },
-  payoutVal: { color: '#FFFFFF', fontSize: 19, fontWeight: '900', marginTop: 4 },
+  payoutVal: { color: COLORS.text, fontSize: 19, fontWeight: '900', marginTop: 4 },
 });

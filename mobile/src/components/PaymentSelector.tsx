@@ -44,7 +44,7 @@ export function PaymentSelector({
               <Ionicons
                 name={m.icon}
                 size={16}
-                color={active ? COLORS.yellowText : '#FFFFFF'}
+                color={active ? '#FFFFFF' : COLORS.text}
               />
               <Text style={[styles.chipTitle, active && styles.chipTitleActive]}>{m.label}</Text>
               <Text style={[styles.chipSub, active && styles.chipSubActive]}>{m.sub}</Text>
@@ -88,19 +88,19 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   chipActive: {
-    backgroundColor: COLORS.yellow,
-    borderColor: COLORS.yellow,
+    backgroundColor: COLORS.pink,
+    borderColor: COLORS.pink,
   },
-  chipTitle: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
-  chipTitleActive: { color: COLORS.yellowText },
+  chipTitle: { color: COLORS.text, fontSize: 12, fontWeight: '800' },
+  chipTitleActive: { color: '#FFFFFF' },
   chipSub: { color: COLORS.textSecondary, fontSize: 9, fontWeight: '600' },
-  chipSubActive: { color: '#3B3400' },
+  chipSubActive: { color: '#FFE0EF' },
   input: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    color: '#FFFFFF',
+    color: COLORS.text,
     height: 42,
     paddingHorizontal: 12,
     fontSize: 13,

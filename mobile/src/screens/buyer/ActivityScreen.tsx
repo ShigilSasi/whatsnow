@@ -317,7 +317,7 @@ export function ActivityScreen() {
             style={styles.findFriendsPill}
             onPress={() => Alert.alert('Find Friends', 'Invite friends and earn referral credits!')}
           >
-            <Ionicons name="people-outline" size={15} color="#FFFFFF" />
+            <Ionicons name="people-outline" size={15} color={COLORS.text} />
             <Text style={styles.findFriendsText}>Find Friends</Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -378,7 +378,7 @@ export function ActivityScreen() {
           <TouchableOpacity
             style={styles.referBtn}
             onPress={() =>
-              Alert.alert('Referral Link', `Share your code "${user?.name || 'whatsnow'}" with friends!`)
+              Alert.alert('Referral Link', `Share your code "${user?.name || 'shopon'}" with friends!`)
             }
           >
             <Text style={styles.referBtnText}>Refer Friends</Text>
@@ -397,7 +397,7 @@ export function ActivityScreen() {
             <View style={styles.modalHead}>
               <Text style={styles.modalTitle}>Pay & Claim Won Auction</Text>
               <TouchableOpacity onPress={() => setClaimAuction(null)}>
-                <Ionicons name="close" size={22} color="#FFFFFF" />
+                <Ionicons name="close" size={22} color={COLORS.text} />
               </TouchableOpacity>
             </View>
             <Text style={styles.modalItem}>
@@ -475,7 +475,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   title: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 24,
     fontWeight: '800',
   },
@@ -489,13 +489,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.pill,
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
   findFriendsText: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -512,7 +513,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     gap: 22,
     borderBottomWidth: 1,
-    borderBottomColor: '#232326',
+    borderBottomColor: COLORS.border,
   },
   tabItem: {
     paddingVertical: 10,
@@ -520,7 +521,7 @@ const styles = StyleSheet.create({
     borderBottomColor: 'transparent',
   },
   tabItemActive: {
-    borderBottomColor: '#FFFFFF',
+    borderBottomColor: COLORS.pink,
   },
   tabText: {
     color: COLORS.textSecondary,
@@ -528,7 +529,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   tabTextActive: {
-    color: '#FFFFFF',
+    color: COLORS.text,
   },
   chipScroll: {
     maxHeight: 54,
@@ -546,15 +547,15 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.sm,
   },
   chipActive: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: COLORS.pink,
   },
   chipText: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 13,
     fontWeight: '700',
   },
   chipTextActive: {
-    color: '#111111',
+    color: '#FFFFFF',
   },
   promoCard: {
     marginHorizontal: SPACING.lg,
@@ -584,7 +585,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   referBtnText: {
-    color: '#111111',
+    color: COLORS.pink,
     fontSize: 12,
     fontWeight: '800',
   },
@@ -605,7 +606,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 36,
   },
   emptyTitle: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 17,
     fontWeight: '800',
     textAlign: 'center',
@@ -623,6 +624,8 @@ const styles = StyleSheet.create({
   },
   rowCard: {
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: RADIUS.md,
     padding: 14,
     flexDirection: 'row',
@@ -636,7 +639,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   rowTitle: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 14,
     fontWeight: '800',
   },
@@ -646,8 +649,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   rowMuted: {
-    color: COLORS.accentBlue,
+    color: COLORS.pink,
     fontSize: 11,
+    fontWeight: '700',
     marginTop: 2,
   },
   rowPrice: {
@@ -675,21 +679,21 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 412,
-    backgroundColor: '#1B1B1E',
+    backgroundColor: COLORS.bg,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
     gap: 10,
   },
   modalHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  modalTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
-  modalItem: { color: COLORS.yellow, fontSize: 14, fontWeight: '700', marginBottom: 2 },
+  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
+  modalItem: { color: COLORS.pink, fontSize: 14, fontWeight: '700', marginBottom: 2 },
   cInput: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    color: '#FFFFFF',
+    color: COLORS.text,
     height: 44,
     paddingHorizontal: 12,
     fontSize: 14,

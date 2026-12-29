@@ -54,10 +54,10 @@ export function SellerOnboardingScreen() {
       {/* Top nav matching Screenshot 5 */}
       <View style={styles.topRow}>
         <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Ionicons name="chevron-back" size={26} color="#FFFFFF" />
+          <Ionicons name="chevron-back" size={26} color={COLORS.text} />
         </TouchableOpacity>
         <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Ionicons name="close" size={26} color="#FFFFFF" />
+          <Ionicons name="close" size={26} color={COLORS.text} />
         </TouchableOpacity>
       </View>
 
@@ -86,7 +86,7 @@ export function SellerOnboardingScreen() {
                 <Ionicons
                   name={item.icon}
                   size={38}
-                  color={isSelected ? COLORS.yellow : '#D7CE7E'}
+                  color={isSelected ? COLORS.pink : '#A96B8E'}
                 />
               </View>
               <Text style={styles.catLabel} numberOfLines={2}>
@@ -94,7 +94,7 @@ export function SellerOnboardingScreen() {
               </Text>
               {isSelected && (
                 <View style={styles.checkBadge}>
-                  <Ionicons name="checkmark" size={12} color="#111111" />
+                  <Ionicons name="checkmark" size={12} color={COLORS.yellowText} />
                 </View>
               )}
             </TouchableOpacity>
@@ -112,7 +112,7 @@ export function SellerOnboardingScreen() {
               Complete the application to unlock exclusive new seller offers.
             </Text>
           </View>
-          <Ionicons name="chevron-up" size={20} color="#FFFFFF" />
+          <Ionicons name="chevron-up" size={20} color={COLORS.text} />
         </View>
 
         <View style={styles.progressTrack}>
@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   heading: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 23,
     fontWeight: '800',
     lineHeight: 29,
@@ -194,7 +194,7 @@ const styles = StyleSheet.create({
     padding: 9,
     justifyContent: 'space-between',
     borderWidth: 1.5,
-    borderColor: 'transparent',
+    borderColor: COLORS.border,
     position: 'relative',
   },
   catCardSelected: {
@@ -207,7 +207,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   catLabel: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 12,
     fontWeight: '700',
     lineHeight: 15,
@@ -224,7 +224,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   footer: {
-    backgroundColor: '#19191B',
+    backgroundColor: COLORS.bg,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
     paddingHorizontal: SPACING.lg,
@@ -238,7 +238,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   promoTitle: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 14,
     fontWeight: '800',
   },
@@ -249,7 +249,7 @@ const styles = StyleSheet.create({
   },
   progressTrack: {
     height: 3,
-    backgroundColor: '#333338',
+    backgroundColor: COLORS.surfaceLight,
     borderRadius: 2,
     overflow: 'hidden',
     marginBottom: 12,
@@ -269,7 +269,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   nextBtnDisabled: {
-    backgroundColor: '#4E4716',
+    backgroundColor: COLORS.surfaceLight,
   },
   nextBtnActive: {
     backgroundColor: COLORS.yellow,
@@ -279,7 +279,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   nextTextDisabled: {
-    color: '#9C9662',
+    color: COLORS.textMuted,
   },
   nextTextActive: {
     color: COLORS.yellowText,

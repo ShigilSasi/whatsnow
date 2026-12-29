@@ -452,7 +452,7 @@ export function SellerStudioScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: COLORS.stageBg,
     justifyContent: 'space-between',
   },
   blocked: {
@@ -463,7 +463,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 32,
   },
   blockedTitle: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 20,
     fontWeight: '800',
     marginTop: 14,
@@ -521,12 +521,12 @@ const styles = StyleSheet.create({
   },
   setupCard: {
     margin: SPACING.md,
-    backgroundColor: 'rgba(20,20,24,0.92)',
+    backgroundColor: 'rgba(21,13,33,0.92)',
     borderRadius: 20,
     padding: 16,
     gap: 10,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
+    borderColor: 'rgba(255,255,255,0.16)',
   },
   setupTitle: {
     color: '#FFFFFF',
@@ -534,7 +534,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   input: {
-    backgroundColor: COLORS.surface,
+    backgroundColor: 'rgba(255,255,255,0.1)',
     borderRadius: RADIUS.md,
     height: 44,
     paddingHorizontal: 12,
@@ -545,13 +545,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   catChip: {
-    backgroundColor: COLORS.surface,
+    backgroundColor: 'rgba(255,255,255,0.12)',
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: RADIUS.pill,
   },
   catChipActive: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: COLORS.pink,
   },
   catChipText: {
     color: '#FFFFFF',
@@ -559,13 +559,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   catChipTextActive: {
-    color: '#111111',
+    color: '#FFFFFF',
   },
   prodChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: COLORS.surface,
+    backgroundColor: 'rgba(255,255,255,0.12)',
     paddingHorizontal: 10,
     paddingVertical: 7,
     borderRadius: RADIUS.md,
@@ -574,8 +574,8 @@ const styles = StyleSheet.create({
     maxWidth: 150,
   },
   prodChipActive: {
-    borderColor: COLORS.yellow,
-    backgroundColor: COLORS.oliveCard,
+    borderColor: COLORS.pink,
+    backgroundColor: 'rgba(255,22,132,0.24)',
   },
   prodChipText: {
     color: '#FFFFFF',
@@ -599,7 +599,7 @@ const styles = StyleSheet.create({
   },
   liveControls: {
     margin: SPACING.md,
-    backgroundColor: 'rgba(18,18,22,0.88)',
+    backgroundColor: 'rgba(21,13,33,0.9)',
     borderRadius: 20,
     padding: 14,
     gap: 10,
@@ -613,18 +613,18 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   chatSender: {
-    color: COLORS.yellow,
+    color: COLORS.pink,
     fontSize: 12,
     fontWeight: '700',
   },
   pinHeading: {
-    color: COLORS.textSecondary,
+    color: '#D5CCE2',
     fontSize: 12,
     fontWeight: '700',
   },
   pinCard: {
     width: 122,
-    backgroundColor: COLORS.surface,
+    backgroundColor: 'rgba(255,255,255,0.12)',
     borderRadius: RADIUS.md,
     padding: 10,
     alignItems: 'center',

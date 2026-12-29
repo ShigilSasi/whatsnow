@@ -118,7 +118,7 @@ export function StreamMediaView({
               <Ionicons
                 name={torch ? 'flash' : 'flash-outline'}
                 size={22}
-                color={torch ? '#111111' : '#FFFFFF'}
+                color="#FFFFFF"
               />
             </TouchableOpacity>
           )}
@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: '#111114',
+    backgroundColor: COLORS.stageBg,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 32,
@@ -192,7 +192,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   permBtnText: {
-    color: '#111111',
+    color: COLORS.yellowText,
     fontWeight: '800',
     fontSize: 14,
   },
@@ -229,7 +229,7 @@ const styles = StyleSheet.create({
     borderRadius: 62,
     backgroundColor: 'rgba(255,255,255,0.08)',
     borderWidth: 2,
-    borderColor: 'rgba(255,229,0,0.35)',
+    borderColor: 'rgba(255,22,132,0.45)',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 14,
@@ -255,7 +255,7 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: 'rgba(0,0,0,0.55)',
     borderWidth: 1,
-    borderColor: 'rgba(255,229,0,0.3)',
+    borderColor: 'rgba(255,22,132,0.35)',
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 12,

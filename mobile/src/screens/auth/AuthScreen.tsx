@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AntDesign, FontAwesome, Ionicons } from '@expo/vector-icons';
-import { WhatnotLogo } from '../../components/WhatnotLogo';
+import { ShopOnWordmark, WhatnotLogo } from '../../components/WhatnotLogo';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, RADIUS, SPACING } from '../../theme/whatnot';
 import { UserRole } from '../../types/models';
@@ -38,9 +38,13 @@ export function AuthScreen() {
   };
 
   const handleOAuthHint = (provider: string) => {
+    if (Platform.OS === 'web') {
+      openModal('register');
+      return;
+    }
     Alert.alert(
       `${provider} Sign-In`,
-      `Use "Continue with Email" or "Log In" to sign in as Buyer, Seller, or Admin against your FastAPI server (${apiUrl}).`,
+      `Use "Continue with Email" or "Log In" to sign in as Buyer, Seller, or Admin (${apiUrl}).`,
       [{ text: 'Use Email', onPress: () => openModal('register') }, { text: 'Cancel', style: 'cancel' }]
     );
   };
@@ -83,10 +87,20 @@ export function AuthScreen() {
             setShowServerBox((s) => !s);
           }}
           activeOpacity={0.9}
+          style={styles.heroBadge}
         >
-          <WhatnotLogo size={48} />
+          <WhatnotLogo size={58} />
         </TouchableOpacity>
-        <Text style={styles.heading}>Sign up for WhatsNow</Text>
+
+        <ShopOnWordmark />
+
+        <View style={styles.miniIconsRow}>
+          {['🎧', '👟', '👗', '⌚', '🕶️'].map((em, i) => (
+            <View key={i} style={styles.miniIconBubble}>
+              <Text style={{ fontSize: 16 }}>{em}</Text>
+            </View>
+          ))}
+        </View>
 
         {showServerBox && (
           <View style={styles.serverBox}>
@@ -97,7 +111,7 @@ export function AuthScreen() {
                 value={serverInput}
                 onChangeText={setServerInput}
                 autoCapitalize="none"
-                placeholder="http://10.0.2.2:8000"
+                placeholder="https://whatsnow-z7pt.onrender.com"
                 placeholderTextColor={COLORS.textMuted}
               />
               <TouchableOpacity
@@ -118,7 +132,7 @@ export function AuthScreen() {
             style={styles.outlinedBtn}
             onPress={() => handleOAuthHint('Google')}
           >
-            <AntDesign name="google" size={20} color="#FFFFFF" style={styles.leftIcon} />
+            <AntDesign name="google" size={20} color={COLORS.text} style={styles.leftIcon} />
             <Text style={styles.outlinedBtnText}>Continue with Google</Text>
           </TouchableOpacity>
 
@@ -126,7 +140,7 @@ export function AuthScreen() {
             style={styles.outlinedBtn}
             onPress={() => handleOAuthHint('Facebook')}
           >
-            <FontAwesome name="facebook-square" size={22} color="#FFFFFF" style={styles.leftIcon} />
+            <FontAwesome name="facebook-square" size={22} color={COLORS.text} style={styles.leftIcon} />
             <Text style={styles.outlinedBtnText}>Continue with Facebook</Text>
           </TouchableOpacity>
 
@@ -134,16 +148,16 @@ export function AuthScreen() {
             style={styles.outlinedBtn}
             onPress={() => handleOAuthHint('Apple')}
           >
-            <AntDesign name="apple" size={20} color="#FFFFFF" style={styles.leftIcon} />
+            <AntDesign name="apple" size={20} color={COLORS.text} style={styles.leftIcon} />
             <Text style={styles.outlinedBtnText}>Continue with Apple</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.outlinedBtn}
+            style={styles.emailPrimaryBtn}
             onPress={() => openModal('register')}
           >
             <Ionicons name="mail-outline" size={21} color="#FFFFFF" style={styles.leftIcon} />
-            <Text style={styles.outlinedBtnText}>Continue with Email</Text>
+            <Text style={styles.emailPrimaryText}>Continue with Email</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -172,10 +186,10 @@ export function AuthScreen() {
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>
-                {mode === 'login' ? 'Welcome back' : 'Create your account'}
+                {mode === 'login' ? 'Welcome back to ShopOn' : 'Join ShopOn'}
               </Text>
               <TouchableOpacity onPress={() => setModalVisible(false)}>
-                <Ionicons name="close" size={24} color="#FFFFFF" />
+                <Ionicons name="close" size={24} color={COLORS.text} />
               </TouchableOpacity>
             </View>
 
@@ -247,7 +261,7 @@ export function AuthScreen() {
                 disabled={submitting}
               >
                 {submitting ? (
-                  <ActivityIndicator color={COLORS.yellowText} />
+                  <ActivityIndicator color="#FFFFFF" />
                 ) : (
                   <Text style={styles.submitBtnText}>
                     {mode === 'login' ? 'Log In' : `Sign Up as ${role.toUpperCase()}`}
@@ -279,30 +293,47 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bg,
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.lg,
-    paddingTop: 28,
-    paddingBottom: 20,
+    paddingTop: 22,
+    paddingBottom: 18,
   },
   topSection: {
     alignItems: 'center',
   },
-  heading: {
-    color: '#FFFFFF',
-    fontSize: 27,
-    fontWeight: '800',
-    marginTop: 18,
-    marginBottom: 28,
-    letterSpacing: -0.4,
+  heroBadge: {
+    width: 82,
+    height: 82,
+    borderRadius: 24,
+    backgroundColor: COLORS.surfacePink,
+    borderWidth: 1,
+    borderColor: '#FFD6EA',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  miniIconsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 10,
+    marginBottom: 22,
+  },
+  miniIconBubble: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: COLORS.surfacePink,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   oauthList: {
     width: '100%',
-    gap: 13,
+    gap: 11,
   },
   outlinedBtn: {
-    height: 50,
+    height: 48,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.borderLight,
-    backgroundColor: '#19191B',
+    backgroundColor: '#FFFFFF',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -313,42 +344,58 @@ const styles = StyleSheet.create({
     left: 16,
   },
   outlinedBtnText: {
+    color: COLORS.text,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  emailPrimaryBtn: {
+    height: 48,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.pink,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  emailPrimaryText: {
     color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: '800',
   },
   bottomSection: {
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
   alreadyText: {
     color: COLORS.textSecondary,
-    fontSize: 15,
+    fontSize: 14,
+    fontWeight: '600',
   },
   loginPill: {
     width: '100%',
-    height: 50,
+    height: 48,
     borderRadius: RADIUS.pill,
-    backgroundColor: '#36363A',
+    backgroundColor: COLORS.text,
     alignItems: 'center',
     justifyContent: 'center',
   },
   loginPillText: {
     color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   termsText: {
     color: COLORS.textSecondary,
-    fontSize: 12,
+    fontSize: 11,
     textAlign: 'center',
-    lineHeight: 17,
+    lineHeight: 16,
     paddingHorizontal: 18,
-    marginTop: 4,
+    marginTop: 2,
   },
   underline: {
     textDecorationLine: 'underline',
-    color: '#D0D0D6',
+    color: COLORS.pink,
+    fontWeight: '700',
   },
   serverToggle: {
     marginTop: 2,
@@ -362,7 +409,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
     padding: 12,
-    marginBottom: 16,
+    marginBottom: 14,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
@@ -377,34 +424,36 @@ const styles = StyleSheet.create({
   },
   serverInput: {
     flex: 1,
-    backgroundColor: COLORS.bg,
-    color: '#FFFFFF',
+    backgroundColor: '#FFFFFF',
+    color: COLORS.text,
     borderRadius: RADIUS.sm,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     paddingHorizontal: 10,
     height: 38,
     fontSize: 13,
   },
   serverSaveBtn: {
-    backgroundColor: COLORS.yellow,
+    backgroundColor: COLORS.pink,
     borderRadius: RADIUS.sm,
     paddingHorizontal: 14,
     justifyContent: 'center',
   },
   serverSaveText: {
-    color: COLORS.yellowText,
+    color: '#FFFFFF',
     fontWeight: '800',
     fontSize: 13,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
+    backgroundColor: 'rgba(21,13,33,0.55)',
     justifyContent: 'flex-end',
     alignItems: 'center',
   },
   modalCard: {
     width: '100%',
     maxWidth: 412,
-    backgroundColor: '#1B1B1D',
+    backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
@@ -414,10 +463,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 18,
+    marginBottom: 16,
   },
   modalTitle: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 20,
     fontWeight: '800',
   },
@@ -444,16 +493,16 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   roleChipActive: {
-    backgroundColor: COLORS.oliveCard,
-    borderColor: COLORS.yellow,
+    backgroundColor: COLORS.surfacePink,
+    borderColor: COLORS.pink,
   },
   roleChipTitle: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontWeight: '800',
     fontSize: 14,
   },
   roleChipTitleActive: {
-    color: COLORS.yellow,
+    color: COLORS.pink,
   },
   roleChipSub: {
     color: COLORS.textSecondary,
@@ -461,20 +510,20 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   roleChipSubActive: {
-    color: '#FFF2A6',
+    color: COLORS.pinkDark,
   },
   input: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    color: '#FFFFFF',
+    color: COLORS.text,
     height: 48,
     paddingHorizontal: 14,
     fontSize: 15,
   },
   submitBtn: {
-    backgroundColor: COLORS.yellow,
+    backgroundColor: COLORS.pink,
     height: 50,
     borderRadius: RADIUS.pill,
     alignItems: 'center',
@@ -482,7 +531,7 @@ const styles = StyleSheet.create({
     marginTop: 22,
   },
   submitBtnText: {
-    color: COLORS.yellowText,
+    color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '800',
   },

@@ -155,7 +155,7 @@ export function AdminDashboardScreen() {
                       y={y - 6}
                       fontSize="10"
                       fontWeight="bold"
-                      fill="#FFFFFF"
+                      fill={COLORS.text}
                       textAnchor="middle"
                     >
                       ${Math.round(Number(item.gmv))}
@@ -260,7 +260,7 @@ export function AdminDashboardScreen() {
                 <Text
                   style={[
                     styles.orderAmt,
-                    txn.txn_type === 'seller_withdrawal' && { color: '#FF7B7B' },
+                    txn.txn_type === 'seller_withdrawal' && { color: COLORS.liveRed },
                   ]}
                 >
                   ${Number(txn.gross_amount).toFixed(2)}
@@ -279,13 +279,13 @@ const styles = StyleSheet.create({
   center: { alignItems: 'center', justifyContent: 'center' },
   scrollContent: { padding: SPACING.lg, gap: 14, paddingBottom: 32 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { color: '#FFFFFF', fontSize: 24, fontWeight: '800' },
+  title: { color: COLORS.text, fontSize: 24, fontWeight: '800' },
   subtitle: { color: COLORS.textSecondary, fontSize: 13, marginTop: 2 },
   liveChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#291415',
+    backgroundColor: '#FCEBED',
     borderWidth: 1,
     borderColor: COLORS.liveRed,
     paddingHorizontal: 10,
@@ -293,7 +293,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
   },
   liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.liveRed },
-  liveChipText: { color: '#FFFFFF', fontSize: 11, fontWeight: '900' },
+  liveChipText: { color: COLORS.liveRed, fontSize: 11, fontWeight: '900' },
   kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10 },
   kpiCard: {
     width: '48.5%',
@@ -304,7 +304,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     gap: 6,
   },
-  kpiValue: { color: '#FFFFFF', fontSize: 22, fontWeight: '900' },
+  kpiValue: { color: COLORS.text, fontSize: 22, fontWeight: '900' },
   kpiLabel: { color: COLORS.textSecondary, fontSize: 11, fontWeight: '600' },
   chartCard: {
     backgroundColor: COLORS.surface,
@@ -319,13 +319,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 8,
   },
-  chartTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
-  chartBadge: { color: COLORS.yellow, fontSize: 11, fontWeight: '700' },
+  chartTitle: { color: COLORS.text, fontSize: 16, fontWeight: '800' },
+  chartBadge: { color: COLORS.pink, fontSize: 11, fontWeight: '700' },
   emptyChart: { color: COLORS.textSecondary, fontSize: 13, marginTop: 10 },
   catBarHead: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },
-  catName: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  catName: { color: COLORS.text, fontSize: 13, fontWeight: '700' },
   catAmount: { color: COLORS.textSecondary, fontSize: 12 },
-  barTrack: { height: 8, backgroundColor: '#2E2E33', borderRadius: 4, overflow: 'hidden' },
+  barTrack: { height: 8, backgroundColor: COLORS.surfaceLight, borderRadius: 4, overflow: 'hidden' },
   barFill: { height: '100%', backgroundColor: COLORS.accentBlue, borderRadius: 4 },
   mixBar: {
     flexDirection: 'row',
@@ -345,9 +345,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#2C2C30',
+    borderBottomColor: COLORS.border,
   },
-  orderTitle: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  orderTitle: { color: COLORS.text, fontSize: 13, fontWeight: '700' },
   orderSub: { color: COLORS.textSecondary, fontSize: 11, marginTop: 2 },
   orderAmt: { color: COLORS.green, fontSize: 14, fontWeight: '800' },
 });

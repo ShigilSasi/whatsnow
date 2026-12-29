@@ -142,7 +142,7 @@ export function ProductDetailScreen() {
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <View style={styles.topBar}>
         <TouchableOpacity style={styles.circleBtn} onPress={() => navigation.goBack()}>
-          <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
+          <Ionicons name="chevron-back" size={22} color={COLORS.text} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>Product Details</Text>
         <View style={{ width: 38 }} />
@@ -169,7 +169,7 @@ export function ProductDetailScreen() {
             </View>
             <Text style={styles.sellerName}>@{product.seller_name || 'verified_seller'}</Text>
             <View style={[styles.stockBadge, outOfStock && styles.outBadge]}>
-              <Text style={[styles.stockText, outOfStock && { color: '#FF7B7B' }]}>
+              <Text style={[styles.stockText, outOfStock && { color: COLORS.liveRed }]}>
                 {outOfStock ? 'Out of Stock' : `${product.stock} in stock`}
               </Text>
             </View>
@@ -208,14 +208,14 @@ export function ProductDetailScreen() {
                 style={styles.qtyBtn}
                 onPress={() => setQty((q) => Math.max(1, q - 1))}
               >
-                <Ionicons name="remove" size={18} color="#FFFFFF" />
+                <Ionicons name="remove" size={18} color={COLORS.text} />
               </TouchableOpacity>
               <Text style={styles.qtyVal}>{qty}</Text>
               <TouchableOpacity
                 style={styles.qtyBtn}
                 onPress={() => setQty((q) => Math.min(product.stock, q + 1))}
               >
-                <Ionicons name="add" size={18} color="#FFFFFF" />
+                <Ionicons name="add" size={18} color={COLORS.text} />
               </TouchableOpacity>
             </View>
           </View>
@@ -248,7 +248,7 @@ export function ProductDetailScreen() {
             <View style={styles.modalHead}>
               <Text style={styles.modalTitle}>Express Checkout</Text>
               <TouchableOpacity onPress={() => setCheckoutOpen(false)}>
-                <Ionicons name="close" size={22} color="#FFFFFF" />
+                <Ionicons name="close" size={22} color={COLORS.text} />
               </TouchableOpacity>
             </View>
             <Text style={styles.modalItem}>
@@ -329,7 +329,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  topTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
+  topTitle: { color: COLORS.text, fontSize: 16, fontWeight: '800' },
   scrollContent: { padding: SPACING.lg, gap: 16, paddingBottom: 24 },
   heroCard: {
     height: 230,
@@ -366,51 +366,55 @@ const styles = StyleSheet.create({
   sellerInitial: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
   sellerName: { color: COLORS.textSecondary, fontSize: 13, fontWeight: '700', flex: 1 },
   stockBadge: {
-    backgroundColor: '#162C1E',
+    backgroundColor: '#E8F7EF',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: RADIUS.pill,
   },
-  outBadge: { backgroundColor: '#2D1719' },
+  outBadge: { backgroundColor: '#FCEBED' },
   stockText: { color: COLORS.green, fontSize: 11, fontWeight: '800' },
-  title: { color: '#FFFFFF', fontSize: 22, fontWeight: '800' },
-  price: { color: COLORS.yellow, fontSize: 24, fontWeight: '900' },
+  title: { color: COLORS.text, fontSize: 22, fontWeight: '800' },
+  price: { color: COLORS.pink, fontSize: 24, fontWeight: '900' },
   desc: { color: COLORS.textSecondary, fontSize: 14, lineHeight: 20 },
   auctionBox: {
-    backgroundColor: '#1D1D24',
+    backgroundColor: COLORS.surfacePink,
     borderRadius: RADIUS.lg,
     padding: 14,
     borderWidth: 1,
-    borderColor: COLORS.yellowMuted,
+    borderColor: COLORS.pink,
   },
   auctionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  auctionTag: { color: COLORS.liveRed, fontSize: 11, fontWeight: '900', letterSpacing: 0.6 },
-  auctionBid: { color: COLORS.yellow, fontSize: 15, fontWeight: '800' },
+  auctionTag: { color: COLORS.pink, fontSize: 11, fontWeight: '900', letterSpacing: 0.6 },
+  auctionBid: { color: COLORS.text, fontSize: 15, fontWeight: '800' },
   buyerOnlyNote: { color: COLORS.textSecondary, fontSize: 12, marginTop: 8 },
   qtyCard: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  qtyLabel: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  qtyLabel: { color: COLORS.text, fontSize: 15, fontWeight: '700' },
   qtyControls: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   qtyBtn: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: COLORS.surfaceLight,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  qtyVal: { color: '#FFFFFF', fontSize: 16, fontWeight: '800', minWidth: 22, textAlign: 'center' },
+  qtyVal: { color: COLORS.text, fontSize: 16, fontWeight: '800', minWidth: 22, textAlign: 'center' },
   footer: {
     paddingHorizontal: SPACING.lg,
     paddingVertical: 12,
     borderTopWidth: 1,
-    borderTopColor: '#232326',
+    borderTopColor: COLORS.border,
     backgroundColor: COLORS.bg,
   },
   buyBtn: {
@@ -433,28 +437,28 @@ const styles = StyleSheet.create({
   roleNoteText: { color: COLORS.textSecondary, fontSize: 12, fontWeight: '700' },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
+    backgroundColor: 'rgba(21,13,33,0.55)',
     justifyContent: 'flex-end',
     alignItems: 'center',
   },
   modalCard: {
     width: '100%',
     maxWidth: 412,
-    backgroundColor: '#1B1B1E',
+    backgroundColor: COLORS.bg,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
     gap: 10,
   },
   modalHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  modalTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
-  modalItem: { color: COLORS.yellow, fontSize: 14, fontWeight: '700', marginBottom: 4 },
+  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
+  modalItem: { color: COLORS.pink, fontSize: 14, fontWeight: '700', marginBottom: 4 },
   input: {
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    color: '#FFFFFF',
+    color: COLORS.text,
     height: 44,
     paddingHorizontal: 12,
     fontSize: 14,

@@ -12,7 +12,7 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1, minHeight: 0 }}>
       <SafeAreaProvider style={{ flex: 1, minHeight: 0 }}>
         <AuthProvider>
-          <StatusBar style="light" />
+          <StatusBar style="dark" />
           <AppNavigator />
         </AuthProvider>
       </SafeAreaProvider>
@@ -35,7 +35,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: '100vh' as any,
     maxHeight: '100vh' as any,
-    backgroundColor: '#09090B',
+    backgroundColor: '#F3EFF7',
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 16,
@@ -49,7 +49,7 @@ const styles = StyleSheet.create({
     borderRadius: 32,
     overflow: 'hidden',
     borderWidth: 2,
-    borderColor: '#2C2C32',
-    backgroundColor: '#141414',
+    borderColor: '#E1D9EB',
+    backgroundColor: '#FFFFFF',
   },
 });

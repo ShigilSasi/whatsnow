@@ -85,7 +85,7 @@ export function AccountScreen({ onOpenSellModal }: AccountScreenProps) {
           <View style={styles.profileMeta}>
             <View style={styles.nameRow}>
               <Text style={styles.username}>{user?.name || 'shigilsasi'}</Text>
-              <Ionicons name="chevron-down" size={18} color="#FFFFFF" />
+              <Ionicons name="chevron-down" size={18} color={COLORS.text} />
               <View style={styles.roleBadge}>
                 <Text style={styles.roleBadgeText}>{role.toUpperCase()}</Text>
               </View>
@@ -107,7 +107,7 @@ export function AccountScreen({ onOpenSellModal }: AccountScreenProps) {
         {/* Role-Adapted Featured Banner Card matching Screenshot 7 */}
         {role === 'buyer' && (
           <View style={styles.bannerCard}>
-            <Text style={styles.bannerSubTop}>WhatsNow Buyer Protection</Text>
+            <Text style={styles.bannerSubTop}>ShopOn Buyer Protection</Text>
             <Text style={styles.bannerTitle}>Bid & Buy Live with Confidence</Text>
             <Text style={styles.bannerBody}>
               Swipe to bid in real time or buy instantly. Every order is tracked end-to-end.
@@ -187,7 +187,7 @@ export function AccountScreen({ onOpenSellModal }: AccountScreenProps) {
                 style={styles.quickCard}
                 onPress={() => navigation.navigate('Activity')}
               >
-                <Ionicons name="card-outline" size={22} color="#FFFFFF" />
+                <Ionicons name="card-outline" size={22} color={COLORS.pink} />
                 <Text style={styles.quickTitle}>Total Spent</Text>
                 <Text style={styles.quickGreen}>Paid: ${buyerSpent.toFixed(2)}</Text>
               </TouchableOpacity>
@@ -195,7 +195,7 @@ export function AccountScreen({ onOpenSellModal }: AccountScreenProps) {
                 style={styles.quickCard}
                 onPress={() => Alert.alert('Referrals & Credits', 'Current Balance: $0.00')}
               >
-                <Ionicons name="ribbon-outline" size={22} color="#FFFFFF" />
+                <Ionicons name="ribbon-outline" size={22} color={COLORS.pink} />
                 <Text style={styles.quickTitle}>Rewards & Credits</Text>
                 <Text style={styles.quickMuted}>Balance: $0.00</Text>
               </TouchableOpacity>
@@ -208,7 +208,7 @@ export function AccountScreen({ onOpenSellModal }: AccountScreenProps) {
                 style={styles.quickCard}
                 onPress={() => navigation.navigate('SellerHub')}
               >
-                <Ionicons name="wallet-outline" size={22} color="#FFFFFF" />
+                <Ionicons name="wallet-outline" size={22} color={COLORS.pink} />
                 <Text style={styles.quickTitle}>Payout Balance</Text>
                 <Text style={styles.quickGreen}>${sellerAvail.toFixed(2)} Available</Text>
               </TouchableOpacity>
@@ -263,7 +263,7 @@ export function AccountScreen({ onOpenSellModal }: AccountScreenProps) {
               }}
             >
               <View style={styles.menuIconCircle}>
-                <Ionicons name={item.icon} size={20} color="#FFFFFF" />
+                <Ionicons name={item.icon} size={20} color={COLORS.text} />
               </View>
               <Text style={styles.menuLabel}>{item.label}</Text>
               <Ionicons name="chevron-forward" size={18} color={COLORS.textSecondary} />
@@ -294,7 +294,7 @@ export function AccountScreen({ onOpenSellModal }: AccountScreenProps) {
                 style={styles.cancelBtn}
                 onPress={() => setServerModalOpen(false)}
               >
-                <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Close</Text>
+                <Text style={{ color: COLORS.text, fontWeight: '700' }}>Close</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.saveBtn}
@@ -328,34 +328,38 @@ const styles = StyleSheet.create({
   avatarText: { color: '#FFFFFF', fontSize: 28, fontWeight: '800' },
   profileMeta: { flex: 1, gap: 6 },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  username: { color: '#FFFFFF', fontSize: 20, fontWeight: '800' },
+  username: { color: COLORS.text, fontSize: 20, fontWeight: '800' },
   roleBadge: {
-    backgroundColor: COLORS.surfaceLight,
+    backgroundColor: COLORS.surfacePink,
+    borderWidth: 1,
+    borderColor: COLORS.pink,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
     marginLeft: 4,
   },
-  roleBadgeText: { color: COLORS.yellow, fontSize: 10, fontWeight: '900' },
+  roleBadgeText: { color: COLORS.pink, fontSize: 10, fontWeight: '900' },
   viewProfileBtn: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignSelf: 'flex-start',
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: RADIUS.pill,
   },
-  viewProfileText: { color: '#111111', fontSize: 13, fontWeight: '800' },
+  viewProfileText: { color: COLORS.text, fontSize: 13, fontWeight: '800' },
   bannerCard: {
-    backgroundColor: '#212226',
+    backgroundColor: COLORS.surfacePink,
     borderRadius: RADIUS.lg,
     padding: 16,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.pink,
     marginBottom: 20,
     alignItems: 'center',
   },
-  bannerSubTop: { color: COLORS.textSecondary, fontSize: 12, fontWeight: '600' },
-  bannerTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', marginTop: 4, textAlign: 'center' },
+  bannerSubTop: { color: COLORS.pink, fontSize: 12, fontWeight: '700' },
+  bannerTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800', marginTop: 4, textAlign: 'center' },
   bannerBody: {
     color: COLORS.textSecondary,
     fontSize: 12,
@@ -368,11 +372,13 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 40,
     borderRadius: RADIUS.pill,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  whitePillText: { color: '#111111', fontWeight: '800', fontSize: 14 },
+  whitePillText: { color: COLORS.text, fontWeight: '800', fontSize: 14 },
   yellowPill: {
     flex: 1,
     height: 40,
@@ -382,16 +388,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   yellowPillText: { color: COLORS.yellowText, fontWeight: '800', fontSize: 14 },
-  sectionTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', marginBottom: 12 },
+  sectionTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800', marginBottom: 12 },
   twoColRow: { flexDirection: 'row', gap: 10, marginBottom: 18 },
   quickCard: {
     flex: 1,
     backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     borderRadius: RADIUS.md,
     padding: 14,
     gap: 5,
   },
-  quickTitle: { color: '#FFFFFF', fontSize: 13, fontWeight: '800', marginTop: 4 },
+  quickTitle: { color: COLORS.text, fontSize: 13, fontWeight: '800', marginTop: 4 },
   quickGreen: { color: COLORS.green, fontSize: 12, fontWeight: '700' },
   quickMuted: { color: COLORS.textSecondary, fontSize: 12 },
   menuList: { gap: 16 },
@@ -404,23 +412,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  menuLabel: { flex: 1, color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  menuLabel: { flex: 1, color: COLORS.text, fontSize: 15, fontWeight: '700' },
   logoutBtn: {
     marginTop: 26,
     height: 46,
     borderRadius: RADIUS.pill,
-    backgroundColor: '#251718',
+    backgroundColor: '#FCEBED',
     borderWidth: 1,
-    borderColor: '#4B2224',
+    borderColor: '#FAD4D8',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
-  logoutText: { color: '#FF6B6B', fontSize: 14, fontWeight: '700' },
+  logoutText: { color: COLORS.liveRed, fontSize: 14, fontWeight: '700' },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
+    backgroundColor: 'rgba(21,13,33,0.55)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
@@ -428,19 +436,19 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: '#1E1E22',
+    backgroundColor: COLORS.bg,
     borderRadius: 20,
     padding: 20,
     gap: 10,
   },
-  modalTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
+  modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
   modalSub: { color: COLORS.textSecondary, fontSize: 12 },
   input: {
-    backgroundColor: COLORS.bg,
+    backgroundColor: COLORS.surface,
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    color: '#FFFFFF',
+    color: COLORS.text,
     height: 44,
     paddingHorizontal: 12,
   },

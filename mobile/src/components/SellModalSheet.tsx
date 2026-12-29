@@ -45,7 +45,7 @@ export const SellModalSheet = forwardRef<BottomSheet, SellModalSheetProps>(
           <View style={styles.bullets}>
             <View style={styles.bulletRow}>
               <View style={styles.iconCircle}>
-                <Ionicons name="stopwatch-outline" size={20} color="#FFFFFF" />
+                <Ionicons name="stopwatch-outline" size={20} color={COLORS.pink} />
               </View>
               <View style={styles.bulletCopy}>
                 <Text style={styles.bulletTitle}>Sell in seconds, not days or weeks</Text>
@@ -57,7 +57,7 @@ export const SellModalSheet = forwardRef<BottomSheet, SellModalSheetProps>(
 
             <View style={styles.bulletRow}>
               <View style={styles.iconCircle}>
-                <Ionicons name="pricetag-outline" size={20} color="#FFFFFF" />
+                <Ionicons name="pricetag-outline" size={20} color={COLORS.pink} />
               </View>
               <View style={styles.bulletCopy}>
                 <Text style={styles.bulletTitle}>Lowest rates in the industry</Text>
@@ -69,7 +69,7 @@ export const SellModalSheet = forwardRef<BottomSheet, SellModalSheetProps>(
 
             <View style={styles.bulletRow}>
               <View style={styles.iconCircle}>
-                <Ionicons name="cash-outline" size={20} color="#FFFFFF" />
+                <Ionicons name="cash-outline" size={20} color={COLORS.pink} />
               </View>
               <View style={styles.bulletCopy}>
                 <Text style={styles.bulletTitle}>Double your first $150</Text>
@@ -96,12 +96,12 @@ export const SellModalSheet = forwardRef<BottomSheet, SellModalSheetProps>(
 
 const styles = StyleSheet.create({
   sheetBg: {
-    backgroundColor: '#1B1B1D',
+    backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
   },
   handle: {
-    backgroundColor: '#55555A',
+    backgroundColor: COLORS.borderLight,
     width: 44,
   },
   content: {
@@ -119,7 +119,7 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 16,
-    backgroundColor: '#262629',
+    backgroundColor: COLORS.surfacePink,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -127,7 +127,7 @@ const styles = StyleSheet.create({
     fontSize: 32,
   },
   title: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 22,
     fontWeight: '800',
     textAlign: 'center',
@@ -146,7 +146,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: '#2A2A2D',
+    backgroundColor: COLORS.surfacePink,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 2,
@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   bulletTitle: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 14,
     fontWeight: '700',
     marginBottom: 2,
@@ -174,12 +174,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     height: 48,
     borderRadius: RADIUS.pill,
-    backgroundColor: '#2C2C2E',
+    backgroundColor: COLORS.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   faqText: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 15,
     fontWeight: '700',
   },
@@ -187,12 +187,12 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 48,
     borderRadius: RADIUS.pill,
-    backgroundColor: COLORS.yellow,
+    backgroundColor: COLORS.pink,
     alignItems: 'center',
     justifyContent: 'center',
   },
   startText: {
-    color: COLORS.yellowText,
+    color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '800',
   },

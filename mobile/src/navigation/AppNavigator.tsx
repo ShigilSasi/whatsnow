@@ -1,6 +1,6 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
-import { NavigationContainer, DarkTheme } from '@react-navigation/native';
+import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,15 +23,15 @@ import { COLORS } from '../theme/whatnot';
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
-const WhatnotNavTheme = {
-  ...DarkTheme,
+const ShopOnNavTheme = {
+  ...DefaultTheme,
   colors: {
-    ...DarkTheme.colors,
+    ...DefaultTheme.colors,
     background: COLORS.bg,
     card: COLORS.bg,
-    text: '#FFFFFF',
-    border: '#242428',
-    primary: COLORS.yellow,
+    text: COLORS.text,
+    border: COLORS.border,
+    primary: COLORS.pink,
   },
 };
 
@@ -41,7 +41,7 @@ function BuyerTabs() {
       screenOptions={{
         headerShown: false,
         tabBarStyle: styles.tabBar,
-        tabBarActiveTintColor: '#FFFFFF',
+        tabBarActiveTintColor: COLORS.pink,
         tabBarInactiveTintColor: COLORS.textSecondary,
         tabBarLabelStyle: styles.tabLabel,
       }}
@@ -98,7 +98,7 @@ function SellerTabs() {
       screenOptions={{
         headerShown: false,
         tabBarStyle: styles.tabBar,
-        tabBarActiveTintColor: '#FFFFFF',
+        tabBarActiveTintColor: COLORS.pink,
         tabBarInactiveTintColor: COLORS.textSecondary,
         tabBarLabelStyle: styles.tabLabel,
       }}
@@ -128,7 +128,7 @@ function SellerTabs() {
             <Ionicons
               name="add-circle"
               size={28}
-              color={focused ? COLORS.yellow : '#FFFFFF'}
+              color={focused ? COLORS.pink : COLORS.text}
             />
           ),
         }}
@@ -230,7 +230,7 @@ export function AppNavigator() {
   }
 
   return (
-    <NavigationContainer theme={WhatnotNavTheme}>
+    <NavigationContainer theme={ShopOnNavTheme}>
       {!user ? (
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           <Stack.Screen name="Auth" component={AuthScreen} />
@@ -261,8 +261,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tabBar: {
-    backgroundColor: '#141414',
-    borderTopColor: '#242428',
+    backgroundColor: '#FFFFFF',
+    borderTopColor: COLORS.border,
     borderTopWidth: 1,
     height: 62,
     paddingBottom: 6,

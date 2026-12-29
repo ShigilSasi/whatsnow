@@ -1,30 +1,44 @@
 export const COLORS = {
-  bg: '#141414',
-  bgElevated: '#1C1C1E',
-  surface: '#222224',
-  surfaceLight: '#2C2C2E',
-  border: '#323236',
-  borderLight: '#424248',
+  bg: '#FFFFFF',
+  bgElevated: '#F8F6FA',
+  surface: '#F4F1F8',
+  surfaceLight: '#EAE4F2',
+  surfacePink: '#FFF2F8',
+  border: '#E6E0EE',
+  borderLight: '#D5CCE2',
 
-  yellow: '#FFE500',
-  yellowMuted: '#7A6F18',
-  yellowText: '#111111',
+  // Primary ShopOn Hot Pink + Deep Plum Ink palette
+  pink: '#FF1684',
+  pinkDark: '#D90E6E',
+  pinkCoral: '#FF5C77',
+  pinkSoft: '#FFE3F0',
+  pinkMuted: '#F59CC5',
+  pinkText: '#FFFFFF',
 
-  oliveCard: '#4B450F',
-  oliveCardSelected: '#6D6414',
-  oliveBorderSelected: '#FFE500',
+  // Compatibility aliases kept for existing references, mapped to ShopOn palette
+  yellow: '#FF1684',
+  yellowMuted: '#F59CC5',
+  yellowText: '#FFFFFF',
 
-  liveRed: '#E52D27',
-  accentBlue: '#5FA8FF',
-  green: '#34C759',
-  avatarCoral: '#E93556',
+  oliveCard: '#FFF3F8',
+  oliveCardSelected: '#FFE1EF',
+  oliveBorderSelected: '#FF1684',
 
-  promoOrangeStart: '#E85325',
-  promoOrangeEnd: '#F5931E',
+  liveRed: '#FF1684',
+  accentBlue: '#D90E6E',
+  green: '#129E56',
+  avatarCoral: '#FF1684',
 
-  text: '#FFFFFF',
-  textSecondary: '#A0A0A8',
-  textMuted: '#72727A',
+  promoOrangeStart: '#FF1684',
+  promoOrangeEnd: '#FF6E6B',
+
+  // Dark stage colors strictly for Live Video overlay screens
+  stageBg: '#150D21',
+  stageSurface: 'rgba(21, 13, 33, 0.86)',
+
+  text: '#150D21',
+  textSecondary: '#655D73',
+  textMuted: '#948CA3',
 } as const;
 
 export const SPACING = {

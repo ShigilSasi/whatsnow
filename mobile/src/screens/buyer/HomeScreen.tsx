@@ -32,10 +32,10 @@ const CATEGORY_CARDS = [
 ];
 
 const CARD_GRADIENTS: [string, string][] = [
-  ['#122C5B', '#0B1221'],
-  ['#3B2618', '#151211'],
-  ['#4A1842', '#170E1A'],
-  ['#123E3B', '#0B1718'],
+  ['#4B113B', '#150D21'],
+  ['#611240', '#1D0D26'],
+  ['#391345', '#150D21'],
+  ['#5A1230', '#1B0D1D'],
 ];
 
 type FeedMode = 'all' | 'live' | 'products';
@@ -131,7 +131,7 @@ export function HomeScreen() {
             style={styles.searchInput}
             value={search}
             onChangeText={setSearch}
-            placeholder="Search WhatsNow"
+            placeholder="Search ShopOn"
             placeholderTextColor={COLORS.textSecondary}
           />
           {search.length > 0 && (
@@ -145,13 +145,13 @@ export function HomeScreen() {
           style={styles.iconAction}
           onPress={() => navigation.navigate('Activity')}
         >
-          <Ionicons name="chatbox-ellipses-outline" size={22} color="#FFFFFF" />
+          <Ionicons name="chatbox-ellipses-outline" size={22} color={COLORS.text} />
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.iconAction}
           onPress={() => navigation.navigate('Activity')}
         >
-          <Ionicons name="notifications-outline" size={22} color="#FFFFFF" />
+          <Ionicons name="notifications-outline" size={22} color={COLORS.text} />
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.giftBtn}
@@ -326,7 +326,7 @@ export function HomeScreen() {
                             </Text>
                           </View>
                           <Text style={styles.sellerHandle} numberOfLines={1}>
-                            {product.seller_name || 'whatsnow_seller'}
+                            {product.seller_name || 'shopon_seller'}
                           </Text>
                         </View>
 
@@ -400,8 +400,8 @@ const styles = StyleSheet.create({
     height: 42,
     borderRadius: RADIUS.pill,
     borderWidth: 1,
-    borderColor: COLORS.borderLight,
-    backgroundColor: '#19191B',
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 14,
@@ -409,7 +409,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 14,
   },
   iconAction: {
@@ -438,14 +438,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     borderWidth: 1.5,
-    borderColor: 'transparent',
+    borderColor: COLORS.border,
   },
   catCardActive: {
-    borderColor: '#FFFFFF',
-    backgroundColor: '#1E1E22',
+    borderColor: COLORS.pink,
+    backgroundColor: COLORS.surfacePink,
   },
   catTitle: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 11,
     fontWeight: '700',
     textAlign: 'center',
@@ -454,7 +454,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#2E2E33',
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -477,7 +479,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.yellow,
   },
   modeText: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 12,
     fontWeight: '700',
   },
@@ -486,7 +488,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   sectionHeading: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 16,
     fontWeight: '800',
     paddingHorizontal: SPACING.md,
@@ -515,7 +517,7 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: '#35353C',
+    backgroundColor: COLORS.pink,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -525,7 +527,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   sellerHandle: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 13,
     fontWeight: '700',
     flex: 1,
@@ -566,7 +568,7 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   pricePill: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 13,
     fontWeight: '900',
   },
@@ -591,19 +593,19 @@ const styles = StyleSheet.create({
   },
   liveTag: {
     marginTop: 8,
-    backgroundColor: 'rgba(255,229,0,0.92)',
+    backgroundColor: COLORS.pink,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
   },
   liveTagText: {
-    color: '#111111',
+    color: '#FFFFFF',
     fontSize: 9,
     fontWeight: '900',
     letterSpacing: 0.6,
   },
   coverFooterPill: {
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: 'rgba(21,13,33,0.72)',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
@@ -615,14 +617,14 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   streamTitle: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 13,
     fontWeight: '800',
     marginTop: 7,
     lineHeight: 17,
   },
   streamMeta: {
-    color: COLORS.accentBlue,
+    color: COLORS.pink,
     fontSize: 12,
     fontWeight: '600',
     marginTop: 3,
@@ -638,7 +640,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
   },
   emptyTitle: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 16,
     fontWeight: '700',
   },

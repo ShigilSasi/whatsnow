@@ -521,7 +521,7 @@ export function LiveRoomScreen() {
                 {checkoutMode === 'claim' ? '🏆 Claim Won Auction' : 'Instant Express Checkout'}
               </Text>
               <TouchableOpacity onPress={() => setCheckoutOpen(false)}>
-                <Ionicons name="close" size={22} color="#FFFFFF" />
+                <Ionicons name="close" size={22} color={COLORS.text} />
               </TouchableOpacity>
             </View>
             <Text style={styles.checkoutItem}>
@@ -823,20 +823,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   buyNowText: {
-    color: '#111111',
+    color: COLORS.text,
     fontWeight: '900',
     fontSize: 15,
   },
   checkoutOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.75)',
+    backgroundColor: 'rgba(21,13,33,0.6)',
     justifyContent: 'flex-end',
     alignItems: 'center',
   },
   checkoutCard: {
     width: '100%',
     maxWidth: 412,
-    backgroundColor: '#1B1B1E',
+    backgroundColor: COLORS.bg,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
@@ -848,12 +848,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   checkoutTitle: {
-    color: '#FFFFFF',
+    color: COLORS.text,
     fontSize: 18,
     fontWeight: '800',
   },
   checkoutItem: {
-    color: COLORS.yellow,
+    color: COLORS.pink,
     fontSize: 14,
     fontWeight: '700',
     marginBottom: 4,
@@ -863,7 +863,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.md,
     borderWidth: 1,
     borderColor: COLORS.border,
-    color: '#FFFFFF',
+    color: COLORS.text,
     height: 44,
     paddingHorizontal: 12,
     fontSize: 14,

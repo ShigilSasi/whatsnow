@@ -93,7 +93,7 @@ export function AdminLiveMonitorScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   header: { paddingHorizontal: SPACING.lg, paddingVertical: 12 },
-  title: { color: '#FFFFFF', fontSize: 23, fontWeight: '800' },
+  title: { color: COLORS.text, fontSize: 23, fontWeight: '800' },
   sub: { color: COLORS.textSecondary, fontSize: 13, marginTop: 3 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
   empty: { color: COLORS.textSecondary, fontSize: 14 },
@@ -107,7 +107,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  peak: { color: COLORS.yellow, fontSize: 12, fontWeight: '700' },
-  streamTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  peak: { color: COLORS.pink, fontSize: 12, fontWeight: '700' },
+  streamTitle: { color: COLORS.text, fontSize: 15, fontWeight: '800' },
   meta: { color: COLORS.textSecondary, fontSize: 12 },
 });

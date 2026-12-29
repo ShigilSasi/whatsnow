@@ -67,6 +67,10 @@ class WhatsNowPlatformTestCase(unittest.TestCase):
                 )
             if cls.created_user_ids:
                 cur.execute(
+                    "DELETE FROM products WHERE seller_id = ANY(%s)",
+                    (cls.created_user_ids,),
+                )
+                cur.execute(
                     "DELETE FROM users WHERE id = ANY(%s)",
                     (cls.created_user_ids,),
                 )
@@ -511,6 +515,77 @@ class WhatsNowPlatformTestCase(unittest.TestCase):
         )
         self.assertEqual(approve_res.status_code, 200, approve_res.text)
         self.assertEqual(approve_res.json()["application"]["status"], "Approved")
+
+    def test_04_seller_image_upload_and_direct_product_purchase(self):
+        import base64
+
+        seller, seller_token = self.register_and_login("Photo Seller", "seller")
+        buyer, buyer_token = self.register_and_login("Direct Buyer", "buyer")
+        seller_headers = {"Authorization": f"Bearer {seller_token}"}
+        buyer_headers = {"Authorization": f"Bearer {buyer_token}"}
+
+        # 1x1 PNG pixel
+        png_bytes = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        )
+        upload_res = self.client.post(
+            "/api/seller/upload-image",
+            headers=seller_headers,
+            json={
+                "filename": "sneaker.png",
+                "content_type": "image/png",
+                "data_base64": base64.b64encode(png_bytes).decode("ascii"),
+            },
+        )
+        self.assertEqual(upload_res.status_code, 200, upload_res.text)
+        image_url = upload_res.json()["image_url"]
+        self.assertTrue(image_url.startswith("/api/images/"))
+
+        # Fetch uploaded image back publicly
+        img_get = self.client.get(image_url)
+        self.assertEqual(img_get.status_code, 200)
+        self.assertEqual(img_get.headers["content-type"], "image/png")
+        self.assertEqual(img_get.content, png_bytes)
+
+        # Seller posts product using uploaded image URL
+        prod_res = self.client.post(
+            "/api/seller/products",
+            headers=seller_headers,
+            json={
+                "name": "Uploaded Photo Sneaker",
+                "price": 120.0,
+                "category": "Sneakers & Shoes",
+                "description": "Brand new posted listing",
+                "image": image_url,
+                "stock": 4,
+            },
+        )
+        self.assertEqual(prod_res.status_code, 200, prod_res.text)
+        product_id = prod_res.json()["product_id"]
+        self.created_product_ids.append(product_id)
+
+        # Product appears in public marketplace with seller_name
+        list_res = self.client.get("/api/products")
+        self.assertEqual(list_res.status_code, 200)
+        matched = [p for p in list_res.json()["products"] if p["id"] == product_id]
+        self.assertEqual(len(matched), 1)
+        self.assertEqual(matched[0]["seller_name"], seller["name"])
+        self.assertEqual(matched[0]["image"], image_url)
+
+        # Buyer purchases posted product directly
+        order_res = self.client.post(
+            "/api/orders",
+            headers=buyer_headers,
+            json={
+                "phone": "9876543210",
+                "address": "100 Market St",
+                "city": "Bengaluru",
+                "pincode": "560001",
+                "items": [{"product_id": product_id, "quantity": 1}],
+            },
+        )
+        self.assertEqual(order_res.status_code, 200, order_res.text)
+        self.created_order_ids.append(order_res.json()["order_id"])
 
 
 if __name__ == "__main__":

@@ -1,10 +1,12 @@
 from contextlib import asynccontextmanager
 import asyncio
+import base64
+import binascii
 import json
 
 from fastapi import FastAPI, HTTPException, Depends, WebSocket, WebSocketDisconnect, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
@@ -317,6 +319,12 @@ class ProductUpdate(BaseModel):
     stock: int = 10
 
 
+class ImageUploadRequest(BaseModel):
+    filename: str = "product.jpg"
+    content_type: str = "image/jpeg"
+    data_base64: str
+
+
 # =================================
 # ORDER MODELS
 # =================================
@@ -568,16 +576,23 @@ def get_products(category: str = None, search: str = None):
     cursor = conn.cursor()
 
     try:
-        query = "SELECT * FROM products WHERE 1=1"
+        query = """
+            SELECT products.*, u.name AS seller_name
+            FROM products
+            LEFT JOIN users u ON products.seller_id = u.id
+            WHERE 1=1
+        """
         params = []
 
         if category and category.lower() != "all":
-            query += " AND LOWER(category) = LOWER(%s)"
+            query += " AND LOWER(products.category) = LOWER(%s)"
             params.append(category)
 
         if search:
-            query += " AND LOWER(name) LIKE LOWER(%s)"
-            params.append(f"%{search}%")
+            query += " AND (LOWER(products.name) LIKE LOWER(%s) OR LOWER(COALESCE(products.description, '')) LIKE LOWER(%s))"
+            params.extend([f"%{search}%", f"%{search}%"])
+
+        query += " ORDER BY products.id DESC"
 
         cursor.execute(query, params)
 
@@ -603,7 +618,12 @@ def get_product(product_id: int):
 
     try:
         cursor.execute(
-            "SELECT * FROM products WHERE id = %s",
+            """
+            SELECT products.*, u.name AS seller_name
+            FROM products
+            LEFT JOIN users u ON products.seller_id = u.id
+            WHERE products.id = %s
+            """,
             (product_id,)
         )
 
@@ -624,6 +644,102 @@ def get_product(product_id: int):
 # =================================
 # SELLER PRODUCT MANAGEMENT
 # =================================
+
+ALLOWED_IMAGE_TYPES = {
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+}
+MAX_IMAGE_UPLOAD_BYTES = 4 * 1024 * 1024
+
+
+@app.post("/api/seller/upload-image")
+def upload_seller_image(
+    payload: ImageUploadRequest,
+    current_seller: dict = Depends(get_current_seller)
+):
+
+    raw_b64 = payload.data_base64.strip()
+    content_type = (payload.content_type or "image/jpeg").lower().strip()
+
+    if raw_b64.startswith("data:") and ";base64," in raw_b64:
+        header, raw_b64 = raw_b64.split(";base64,", 1)
+        inferred_type = header[5:].lower().strip()
+        if inferred_type:
+            content_type = inferred_type
+
+    if content_type == "image/jpg":
+        content_type = "image/jpeg"
+    if content_type not in ALLOWED_IMAGE_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported image format. Use JPEG, PNG, WebP, or GIF.",
+        )
+
+    try:
+        binary = base64.b64decode(raw_b64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid base64 image data")
+
+    if not binary:
+        raise HTTPException(status_code=400, detail="Empty image upload")
+    if len(binary) > MAX_IMAGE_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Image too large (max 4 MB)",
+        )
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            """
+            INSERT INTO uploaded_images (seller_id, filename, content_type, data)
+            VALUES (%s, %s, %s, %s)
+            RETURNING id
+            """,
+            (
+                current_seller["id"],
+                (payload.filename or "product.jpg").strip()[:120],
+                content_type,
+                binary,
+            ),
+        )
+        image_id = cursor.fetchone()["id"]
+        conn.commit()
+        return {
+            "image_id": image_id,
+            "image_url": f"/api/images/{image_id}",
+        }
+    finally:
+        conn.close()
+
+
+@app.get("/api/images/{image_id}")
+def get_uploaded_image(image_id: int):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            "SELECT content_type, data FROM uploaded_images WHERE id = %s",
+            (image_id,),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Image not found")
+
+        return Response(
+            content=bytes(row["data"]),
+            media_type=row["content_type"],
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+    finally:
+        conn.close()
 
 @app.get("/api/seller/products")
 def get_seller_products(

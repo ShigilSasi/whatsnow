@@ -13,6 +13,7 @@ import { ActivityScreen } from '../screens/buyer/ActivityScreen';
 import { CategoriesScreen } from '../screens/buyer/CategoriesScreen';
 import { HomeScreen } from '../screens/buyer/HomeScreen';
 import { LiveRoomScreen } from '../screens/buyer/LiveRoomScreen';
+import { ProductDetailScreen } from '../screens/buyer/ProductDetailScreen';
 import { SellerHubScreen } from '../screens/seller/SellerHubScreen';
 import { SellerOnboardingScreen } from '../screens/seller/SellerOnboardingScreen';
 import { SellerStudioScreen } from '../screens/seller/SellerStudioScreen';
@@ -244,6 +245,7 @@ export function AppNavigator() {
             <Stack.Screen name="BuyerRoot" component={BuyerTabs} />
           )}
           <Stack.Screen name="LiveRoom" component={LiveRoomScreen} />
+          <Stack.Screen name="ProductDetail" component={ProductDetailScreen} />
           <Stack.Screen name="SellerOnboarding" component={SellerOnboardingScreen} />
         </Stack.Navigator>
       )}

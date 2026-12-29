@@ -92,7 +92,12 @@ export function CategoriesScreen() {
                 <TouchableOpacity
                   key={t.id}
                   style={styles.trendingPill}
-                  onPress={() => navigation.navigate('Home')}
+                  onPress={() =>
+                    navigation.navigate('Home', {
+                      initialCategory: t.category,
+                      initialFeed: 'all',
+                    })
+                  }
                 >
                   <View style={styles.trendingIconBox}>
                     <Text style={{ fontSize: 22 }}>{t.emoji}</Text>
@@ -136,7 +141,12 @@ export function CategoriesScreen() {
           <TouchableOpacity
             style={styles.catTile}
             activeOpacity={0.85}
-            onPress={() => navigation.navigate('Home')}
+            onPress={() =>
+              navigation.navigate('Home', {
+                initialCategory: item.id,
+                initialFeed: 'all',
+              })
+            }
           >
             <Text style={styles.catLabel} numberOfLines={2}>
               {item.label}

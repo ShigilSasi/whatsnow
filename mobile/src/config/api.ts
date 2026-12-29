@@ -1,8 +1,10 @@
 import { Platform } from 'react-native';
 
+const PRODUCTION_API_URL = 'https://whatsnow-z7pt.onrender.com';
+
 function resolveDefaultApiUrl(): string {
   if (Platform.OS === 'android') {
-    return 'http://10.0.2.2:8000';
+    return PRODUCTION_API_URL;
   }
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
     const port = window.location.port;
@@ -13,8 +15,8 @@ function resolveDefaultApiUrl(): string {
   return 'http://localhost:8000';
 }
 
-// Android Emulator connects to host localhost via 10.0.2.2.
-// When hosted directly by FastAPI or Render, uses the same origin automatically.
+// Native Android builds connect to the live Render backend by default (editable in-app on Sign-Up/Account).
+// Hosted web builds automatically use window.location.origin.
 export const DEFAULT_API_URL = resolveDefaultApiUrl();
 
 export function buildWsUrl(apiUrl: string, path: string, token?: string | null): string {

@@ -28,7 +28,18 @@
           "microphonePermission": "Allow WhatsNow Sellers to stream live audio with your microphone.",
           "recordAudioAndroid": true
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow WhatsNow Sellers to upload product photos from your gallery."
+        }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "741b2f11-ef1d-4710-be4e-f2cade44a95f"
+      }
+    }
   }
 }

@@ -247,6 +247,18 @@ def initialize_database():
                 )
             """)
 
+            # Uploaded product images stored persistently in PostgreSQL
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS public.uploaded_images (
+                    id BIGSERIAL PRIMARY KEY,
+                    seller_id BIGINT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+                    filename TEXT NOT NULL DEFAULT 'product.jpg',
+                    content_type TEXT NOT NULL DEFAULT 'image/jpeg',
+                    data BYTEA NOT NULL,
+                    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
             # Insert sample products if the table is empty
 
             cursor.execute("""

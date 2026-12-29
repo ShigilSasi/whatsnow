@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -12,19 +12,22 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation, useRoute } from '@react-navigation/native';
 import { HorizontalScroll } from '../../components/HorizontalScroll';
 import { LiveBadge } from '../../components/LiveBadge';
+import { ProductVisual } from '../../components/ProductVisual';
 import { apiRequest } from '../../config/api';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, RADIUS, SPACING } from '../../theme/whatnot';
-import { LiveStream } from '../../types/models';
+import { LiveStream, Product } from '../../types/models';
 
 const CATEGORY_CARDS = [
   { id: 'For You', label: 'For You', emoji: '👤' },
   { id: 'Electronics', label: 'Electronics', emoji: '🎧' },
   { id: 'Fashion', label: 'Fashion', emoji: '👟' },
   { id: 'Watches', label: 'Watches', emoji: '⌚' },
+  { id: 'Sneakers & Shoes', label: 'Sneakers', emoji: '👟' },
+  { id: 'Jewellery', label: 'Jewellery', emoji: '💍' },
   { id: 'Toys & Hobbies', label: 'Toys & Games', emoji: '🎮' },
 ];
 
@@ -35,21 +38,43 @@ const CARD_GRADIENTS: [string, string][] = [
   ['#123E3B', '#0B1718'],
 ];
 
+type FeedMode = 'all' | 'live' | 'products';
+
 export function HomeScreen() {
   const { apiUrl, token } = useAuth();
   const navigation = useNavigation<any>();
+  const route = useRoute<any>();
+  const isFocused = useIsFocused();
+
   const [streams, setStreams] = useState<LiveStream[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('For You');
+  const [feedMode, setFeedMode] = useState<FeedMode>('all');
 
-  const fetchStreams = useCallback(async () => {
+  useEffect(() => {
+    if (route.params?.initialCategory) {
+      setSelectedCategory(route.params.initialCategory);
+    }
+    if (route.params?.initialFeed) {
+      setFeedMode(route.params.initialFeed);
+    }
+  }, [route.params?.initialCategory, route.params?.initialFeed]);
+
+  const fetchFeed = useCallback(async () => {
     try {
-      const data = await apiRequest<{ streams: LiveStream[] }>(apiUrl, '/api/streams', { token });
-      setStreams(data.streams || []);
-    } catch {
-      // Keep previous list if offline
+      const [streamsRes, productsRes] = await Promise.all([
+        apiRequest<{ streams: LiveStream[] }>(apiUrl, '/api/streams', { token }).catch(() => ({
+          streams: [],
+        })),
+        apiRequest<{ products: Product[] }>(apiUrl, '/api/products', { token }).catch(() => ({
+          products: [],
+        })),
+      ]);
+      setStreams(streamsRes.streams || []);
+      setProducts(productsRes.products || []);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -57,8 +82,10 @@ export function HomeScreen() {
   }, [apiUrl, token]);
 
   useEffect(() => {
-    fetchStreams();
-  }, [fetchStreams]);
+    if (isFocused) {
+      fetchFeed();
+    }
+  }, [fetchFeed, isFocused]);
 
   const filteredStreams = useMemo(() => {
     return streams.filter((s) => {
@@ -75,63 +102,24 @@ export function HomeScreen() {
     });
   }, [streams, selectedCategory, search]);
 
-  const renderStreamCard = ({ item, index }: { item: LiveStream; index: number }) => {
-    const gradient = CARD_GRADIENTS[index % CARD_GRADIENTS.length];
-    const startPrice =
-      item.auction?.current_bid ?? item.auction?.starting_price ?? item.featured_product?.price;
+  const filteredProducts = useMemo(() => {
+    return products.filter((p) => {
+      const matchesCategory =
+        selectedCategory === 'For You' ||
+        p.category?.toLowerCase().includes(selectedCategory.toLowerCase());
+      const q = search.trim().toLowerCase();
+      const matchesSearch =
+        !q ||
+        p.name.toLowerCase().includes(q) ||
+        (p.description || '').toLowerCase().includes(q) ||
+        (p.seller_name || '').toLowerCase().includes(q) ||
+        p.category.toLowerCase().includes(q);
+      return matchesCategory && matchesSearch;
+    });
+  }, [products, selectedCategory, search]);
 
-    return (
-      <TouchableOpacity
-        style={styles.cardWrap}
-        activeOpacity={0.88}
-        onPress={() => navigation.navigate('LiveRoom', { streamId: item.id })}
-      >
-        <View style={styles.sellerRow}>
-          <View style={styles.sellerAvatar}>
-            <Text style={styles.sellerInitial}>
-              {(item.seller_name || 'S').charAt(0).toUpperCase()}
-            </Text>
-          </View>
-          <Text style={styles.sellerHandle} numberOfLines={1}>
-            {item.seller_name}
-          </Text>
-        </View>
-
-        <LinearGradient colors={gradient} style={styles.coverBox}>
-          <View style={styles.coverTopRow}>
-            <LiveBadge count={item.viewer_count || 1} />
-          </View>
-
-          <View style={styles.coverCenter}>
-            <Text style={styles.coverEmoji}>
-              {item.featured_product?.image || item.thumbnail || '🎥'}
-            </Text>
-            <View style={styles.liveTag}>
-              <Text style={styles.liveTagText}>
-                {item.status === 'Live' ? 'LIVE SHOW' : 'UPCOMING'}
-              </Text>
-            </View>
-          </View>
-
-          {item.featured_product ? (
-            <View style={styles.coverFooterPill}>
-              <Text style={styles.coverFooterText} numberOfLines={1}>
-                {item.featured_product.name}
-              </Text>
-            </View>
-          ) : null}
-        </LinearGradient>
-
-        <Text style={styles.streamTitle} numberOfLines={2}>
-          {item.title}
-        </Text>
-        <Text style={styles.streamMeta} numberOfLines={1}>
-          {item.category}
-          {startPrice ? ` • $${Number(startPrice).toFixed(0)} Starts` : ' • Instant Deals'}
-        </Text>
-      </TouchableOpacity>
-    );
-  };
+  const showLive = feedMode === 'all' || feedMode === 'live';
+  const showProducts = feedMode === 'all' || feedMode === 'products';
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -178,52 +166,218 @@ export function HomeScreen() {
           <ActivityIndicator size="large" color={COLORS.yellow} />
         </View>
       ) : (
-        <FlatList
+        <ScrollView
           style={{ flex: 1 }}
-          data={filteredStreams}
-          keyExtractor={(item) => String(item.id)}
-          numColumns={2}
-          columnWrapperStyle={styles.gridRow}
           contentContainerStyle={styles.listContent}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => {
                 setRefreshing(true);
-                fetchStreams();
+                fetchFeed();
               }}
               tintColor={COLORS.yellow}
             />
           }
-          ListHeaderComponent={
-            <HorizontalScroll contentContainerStyle={styles.catStrip}>
-              {CATEGORY_CARDS.map((cat) => {
-                const active = selectedCategory === cat.id;
-                return (
-                  <TouchableOpacity
-                    key={cat.id}
-                    style={[styles.catCard, active && styles.catCardActive]}
-                    onPress={() => setSelectedCategory(cat.id)}
-                  >
-                    <Text style={styles.catTitle} numberOfLines={2}>
-                      {cat.label}
-                    </Text>
-                    <View style={styles.catAvatarCircle}>
-                      <Text style={styles.catEmoji}>{cat.emoji}</Text>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </HorizontalScroll>
-          }
-          ListEmptyComponent={
+        >
+          {/* Category Strip matching Screenshot 2 */}
+          <HorizontalScroll contentContainerStyle={styles.catStrip}>
+            {CATEGORY_CARDS.map((cat) => {
+              const active = selectedCategory === cat.id;
+              return (
+                <TouchableOpacity
+                  key={cat.id}
+                  style={[styles.catCard, active && styles.catCardActive]}
+                  onPress={() => setSelectedCategory(cat.id)}
+                >
+                  <Text style={styles.catTitle} numberOfLines={2}>
+                    {cat.label}
+                  </Text>
+                  <View style={styles.catAvatarCircle}>
+                    <Text style={styles.catEmoji}>{cat.emoji}</Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+          </HorizontalScroll>
+
+          {/* Feed Mode Pills: All | Live Shows | Shop Products */}
+          <View style={styles.modeRow}>
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'live', label: `Live Shows (${filteredStreams.length})` },
+                { id: 'products', label: `Buy Now (${filteredProducts.length})` },
+              ] as const
+            ).map((m) => {
+              const active = feedMode === m.id;
+              return (
+                <TouchableOpacity
+                  key={m.id}
+                  style={[styles.modePill, active && styles.modePillActive]}
+                  onPress={() => setFeedMode(m.id)}
+                >
+                  <Text style={[styles.modeText, active && styles.modeTextActive]}>
+                    {m.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {/* Live Shows Section */}
+          {showLive && filteredStreams.length > 0 && (
+            <View>
+              <Text style={styles.sectionHeading}>Live Shows</Text>
+              <View style={styles.gridWrap}>
+                {filteredStreams.map((item, index) => {
+                  const gradient = CARD_GRADIENTS[index % CARD_GRADIENTS.length];
+                  const startPrice =
+                    item.auction?.current_bid ??
+                    item.auction?.starting_price ??
+                    item.featured_product?.price;
+
+                  return (
+                    <TouchableOpacity
+                      key={item.id}
+                      style={styles.cardWrap}
+                      activeOpacity={0.88}
+                      onPress={() => navigation.navigate('LiveRoom', { streamId: item.id })}
+                    >
+                      <View style={styles.sellerRow}>
+                        <View style={styles.sellerAvatar}>
+                          <Text style={styles.sellerInitial}>
+                            {(item.seller_name || 'S').charAt(0).toUpperCase()}
+                          </Text>
+                        </View>
+                        <Text style={styles.sellerHandle} numberOfLines={1}>
+                          {item.seller_name}
+                        </Text>
+                      </View>
+
+                      <LinearGradient colors={gradient} style={styles.coverBox}>
+                        <View style={styles.coverTopRow}>
+                          <LiveBadge count={item.viewer_count || 1} />
+                        </View>
+
+                        <View style={styles.coverCenter}>
+                          <ProductVisual
+                            source={item.featured_product?.image || item.thumbnail || '🎥'}
+                            emojiSize={52}
+                          />
+                          <View style={styles.liveTag}>
+                            <Text style={styles.liveTagText}>
+                              {item.status === 'Live' ? 'LIVE SHOW' : 'UPCOMING'}
+                            </Text>
+                          </View>
+                        </View>
+
+                        {item.featured_product ? (
+                          <View style={styles.coverFooterPill}>
+                            <Text style={styles.coverFooterText} numberOfLines={1}>
+                              {item.featured_product.name}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </LinearGradient>
+
+                      <Text style={styles.streamTitle} numberOfLines={2}>
+                        {item.title}
+                      </Text>
+                      <Text style={styles.streamMeta} numberOfLines={1}>
+                        {item.category}
+                        {startPrice ? ` • $${Number(startPrice).toFixed(0)} Starts` : ' • Instant Deals'}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          {/* Posted Products Marketplace Section */}
+          {showProducts && (
+            <View style={{ marginTop: showLive && filteredStreams.length > 0 ? 8 : 0 }}>
+              <Text style={styles.sectionHeading}>Shop Marketplace (Buy Now)</Text>
+              {filteredProducts.length === 0 ? (
+                <View style={styles.emptyBox}>
+                  <Text style={styles.emptyTitle}>No products in "{selectedCategory}"</Text>
+                  <Text style={styles.emptySub}>
+                    Pull down to refresh or pick another category.
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.gridWrap}>
+                  {filteredProducts.map((product) => {
+                    const outOfStock = (product.stock || 0) <= 0;
+                    return (
+                      <TouchableOpacity
+                        key={product.id}
+                        style={styles.cardWrap}
+                        activeOpacity={0.88}
+                        onPress={() =>
+                          navigation.navigate('ProductDetail', { productId: product.id })
+                        }
+                      >
+                        <View style={styles.sellerRow}>
+                          <View style={styles.sellerAvatar}>
+                            <Text style={styles.sellerInitial}>
+                              {(product.seller_name || 'S').charAt(0).toUpperCase()}
+                            </Text>
+                          </View>
+                          <Text style={styles.sellerHandle} numberOfLines={1}>
+                            {product.seller_name || 'whatsnow_seller'}
+                          </Text>
+                        </View>
+
+                        <View style={styles.productBox}>
+                          <View style={styles.productTopRow}>
+                            <View style={styles.buyNowBadge}>
+                              <Text style={styles.buyNowBadgeText}>
+                                {outOfStock ? 'SOLD OUT' : 'BUY NOW'}
+                              </Text>
+                            </View>
+                            <Text style={styles.pricePill}>
+                              ${Number(product.price).toFixed(0)}
+                            </Text>
+                          </View>
+
+                          <View style={styles.coverCenter}>
+                            <ProductVisual
+                              source={product.image}
+                              emojiSize={52}
+                              imageStyle={styles.productPhoto}
+                            />
+                          </View>
+
+                          <Text style={styles.stockSub}>
+                            {outOfStock ? 'Out of stock' : `${product.stock} available`}
+                          </Text>
+                        </View>
+
+                        <Text style={styles.streamTitle} numberOfLines={2}>
+                          {product.name}
+                        </Text>
+                        <Text style={styles.streamMeta} numberOfLines={1}>
+                          {product.category} • ${Number(product.price).toFixed(2)}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+          )}
+
+          {feedMode === 'live' && filteredStreams.length === 0 && (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyTitle}>No live shows match "{selectedCategory}"</Text>
-              <Text style={styles.emptySub}>Pull down to refresh or pick another category.</Text>
+              <Text style={styles.emptySub}>
+                Switch to "Buy Now" to shop posted products anytime!
+              </Text>
             </View>
-          }
-          renderItem={renderStreamCard}
-        />
+          )}
+        </ScrollView>
       )}
     </SafeAreaView>
   );
@@ -272,12 +426,12 @@ const styles = StyleSheet.create({
   catStrip: {
     paddingHorizontal: SPACING.md,
     paddingTop: 4,
-    paddingBottom: 14,
+    paddingBottom: 10,
     gap: 10,
   },
   catCard: {
-    width: 96,
-    height: 104,
+    width: 92,
+    height: 100,
     borderRadius: RADIUS.md,
     backgroundColor: COLORS.surface,
     padding: 10,
@@ -297,26 +451,59 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   catAvatarCircle: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: '#2E2E33',
     alignItems: 'center',
     justifyContent: 'center',
   },
   catEmoji: {
-    fontSize: 22,
+    fontSize: 21,
+  },
+  modeRow: {
+    flexDirection: 'row',
+    paddingHorizontal: SPACING.md,
+    gap: 8,
+    marginBottom: 12,
+  },
+  modePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.surface,
+  },
+  modePillActive: {
+    backgroundColor: COLORS.yellow,
+  },
+  modeText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  modeTextActive: {
+    color: COLORS.yellowText,
+    fontWeight: '800',
+  },
+  sectionHeading: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+    paddingHorizontal: SPACING.md,
+    marginBottom: 10,
   },
   listContent: {
     paddingBottom: 24,
   },
-  gridRow: {
+  gridWrap: {
     paddingHorizontal: SPACING.md,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
-    marginBottom: 18,
   },
   cardWrap: {
     width: '48.5%',
+    marginBottom: 18,
   },
   sellerRow: {
     flexDirection: 'row',
@@ -345,11 +532,54 @@ const styles = StyleSheet.create({
   },
   coverBox: {
     width: '100%',
-    aspectRatio: 0.76,
+    aspectRatio: 0.78,
     borderRadius: RADIUS.md,
     padding: 8,
     justifyContent: 'space-between',
     overflow: 'hidden',
+  },
+  productBox: {
+    width: '100%',
+    aspectRatio: 0.85,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 10,
+    justifyContent: 'space-between',
+    overflow: 'hidden',
+  },
+  productTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  buyNowBadge: {
+    backgroundColor: COLORS.yellow,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  buyNowBadgeText: {
+    color: COLORS.yellowText,
+    fontSize: 9,
+    fontWeight: '900',
+  },
+  pricePill: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  productPhoto: {
+    width: 96,
+    height: 96,
+    borderRadius: 12,
+  },
+  stockSub: {
+    color: COLORS.textSecondary,
+    fontSize: 11,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   coverTopRow: {
     flexDirection: 'row',
@@ -358,9 +588,6 @@ const styles = StyleSheet.create({
   coverCenter: {
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  coverEmoji: {
-    fontSize: 54,
   },
   liveTag: {
     marginTop: 8,
@@ -407,7 +634,7 @@ const styles = StyleSheet.create({
   },
   emptyBox: {
     alignItems: 'center',
-    paddingVertical: 48,
+    paddingVertical: 36,
     paddingHorizontal: 24,
   },
   emptyTitle: {

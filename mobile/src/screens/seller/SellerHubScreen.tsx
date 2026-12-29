@@ -22,7 +22,7 @@ import { ProductVisual } from '../../components/ProductVisual';
 import { apiRequest } from '../../config/api';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, RADIUS, SELLER_CATEGORIES, SPACING } from '../../theme/whatnot';
-import { Order, Product, SellerPayoutSummary, TransactionRecord } from '../../types/models';
+import { Auction, Order, Product, SellerPayoutSummary, TransactionRecord } from '../../types/models';
 import { showNotice } from '../../utils/notify';
 
 const QUICK_EMOJIS = ['🎧', '⌚', '👟', '📱', '🧥', '💍', '🎮', '🃏', '💄', '📦'];
@@ -33,7 +33,9 @@ export function SellerHubScreen() {
   const [tab, setTab] = useState<'Products' | 'Orders' | 'Payouts'>('Products');
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [myAuctions, setMyAuctions] = useState<Auction[]>([]);
   const [txns, setTxns] = useState<TransactionRecord[]>([]);
+  const [busyAuctionProductId, setBusyAuctionProductId] = useState<number | null>(null);
   const [payoutSummary, setPayoutSummary] = useState<SellerPayoutSummary>({
     total_earned: 0,
     pending_cod_balance: 0,
@@ -64,13 +66,16 @@ export function SellerHubScreen() {
   const loadData = useCallback(async () => {
     if (!token) return;
     try {
-      const [prodRes, ordRes, txnRes] = await Promise.all([
+      const [prodRes, ordRes, aucRes, txnRes] = await Promise.all([
         apiRequest<{ products: Product[] }>(apiUrl, '/api/seller/products', { token }).catch(
           () => ({ products: [] })
         ),
         apiRequest<{ orders: Order[] }>(apiUrl, '/api/seller/orders', { token }).catch(() => ({
           orders: [],
         })),
+        apiRequest<{ auctions: Auction[] }>(apiUrl, '/api/auctions/my-auctions', { token }).catch(
+          () => ({ auctions: [] })
+        ),
         apiRequest<{ summary: SellerPayoutSummary; transactions: TransactionRecord[] }>(
           apiUrl,
           '/api/transactions/my',
@@ -79,6 +84,7 @@ export function SellerHubScreen() {
       ]);
       setProducts(prodRes.products || []);
       setOrders(ordRes.orders || []);
+      setMyAuctions(aucRes.auctions || []);
       setTxns(txnRes.transactions || []);
       if (txnRes.summary) {
         setPayoutSummary(txnRes.summary);
@@ -246,8 +252,9 @@ export function SellerHubScreen() {
   };
 
   const handleLaunchAuction = async (product: Product) => {
+    setBusyAuctionProductId(product.id);
     try {
-      const startsAt = new Date().toISOString();
+      const startsAt = new Date(Date.now() - 2000).toISOString();
       const endsAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
       await apiRequest(apiUrl, '/api/auctions', {
         method: 'POST',
@@ -259,9 +266,34 @@ export function SellerHubScreen() {
           ends_at: endsAt,
         },
       });
+      await loadData();
       showNotice('Auction Posted!', `"${product.name}" is now open for 15-minute bidding.`);
     } catch (err: any) {
       showNotice('Auction Error', err?.message || 'Could not create auction');
+    } finally {
+      setBusyAuctionProductId(null);
+    }
+  };
+
+  const handleEndProductAuction = async (product: Product, auction: Auction) => {
+    setBusyAuctionProductId(product.id);
+    try {
+      const res = await apiRequest<{ winner_name?: string | null; final_price?: number }>(
+        apiUrl,
+        `/api/auctions/${auction.id}/end`,
+        { method: 'POST', token }
+      );
+      await loadData();
+      showNotice(
+        'Auction Closed',
+        res.winner_name
+          ? `Won by ${res.winner_name} at $${Number(res.final_price || 0).toFixed(2)}`
+          : `Closed "${product.name}" auction with no bids.`
+      );
+    } catch (err: any) {
+      showNotice('Could not end auction', err?.message || 'Try again');
+    } finally {
+      setBusyAuctionProductId(null);
     }
   };
 
@@ -389,51 +421,77 @@ export function SellerHubScreen() {
               </Text>
             </View>
           }
-          renderItem={({ item }) => (
-            <View style={styles.card}>
-              <View style={styles.cardTop}>
-                <View style={styles.thumbBox}>
-                  <ProductVisual source={item.image} emojiSize={28} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>{item.name}</Text>
-                  <Text style={styles.cardSub}>
-                    {item.category} • Stock: {item.stock}
-                  </Text>
-                  {item.description ? (
-                    <Text style={styles.cardDesc} numberOfLines={2}>
-                      {item.description}
+          renderItem={({ item }) => {
+            const activeAuction = myAuctions.find(
+              (a) => a.product_id === item.id && a.status === 'Active'
+            );
+            const isBusy = busyAuctionProductId === item.id;
+            return (
+              <View style={styles.card}>
+                <View style={styles.cardTop}>
+                  <View style={styles.thumbBox}>
+                    <ProductVisual source={item.image} emojiSize={28} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}>{item.name}</Text>
+                    <Text style={styles.cardSub}>
+                      {item.category} • Stock: {item.stock}
                     </Text>
-                  ) : null}
+                    {item.description ? (
+                      <Text style={styles.cardDesc} numberOfLines={2}>
+                        {item.description}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={styles.price}>${Number(item.price).toFixed(2)}</Text>
+                    <Text style={[styles.liveTag, activeAuction && { color: COLORS.yellow }]}>
+                      {activeAuction
+                        ? `AUCTION $${Number(activeAuction.current_bid).toFixed(0)}`
+                        : 'FOR SALE'}
+                    </Text>
+                  </View>
                 </View>
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={styles.price}>${Number(item.price).toFixed(2)}</Text>
-                  <Text style={styles.liveTag}>FOR SALE</Text>
-                </View>
-              </View>
 
-              <View style={styles.cardActions}>
-                <TouchableOpacity style={styles.actionPill} onPress={() => openEditModal(item)}>
-                  <Ionicons name="create-outline" size={14} color="#FFFFFF" />
-                  <Text style={styles.actionText}>Edit</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.actionPill}
-                  onPress={() => handleLaunchAuction(item)}
-                >
-                  <Ionicons name="hammer-outline" size={14} color={COLORS.yellow} />
-                  <Text style={[styles.actionText, { color: COLORS.yellow }]}>Start Auction</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.actionPill, styles.deletePill]}
-                  onPress={() => handleDeleteProduct(item)}
-                >
-                  <Ionicons name="trash-outline" size={14} color="#FF7B7B" />
-                  <Text style={[styles.actionText, { color: '#FF7B7B' }]}>Remove</Text>
-                </TouchableOpacity>
+                <View style={styles.cardActions}>
+                  <TouchableOpacity style={styles.actionPill} onPress={() => openEditModal(item)}>
+                    <Ionicons name="create-outline" size={14} color="#FFFFFF" />
+                    <Text style={styles.actionText}>Edit</Text>
+                  </TouchableOpacity>
+                  {activeAuction ? (
+                    <TouchableOpacity
+                      style={[styles.actionPill, { backgroundColor: '#3A1E1E' }]}
+                      disabled={isBusy}
+                      onPress={() => handleEndProductAuction(item, activeAuction)}
+                    >
+                      <Ionicons name="stop-circle-outline" size={14} color="#FF7B7B" />
+                      <Text style={[styles.actionText, { color: '#FF7B7B' }]}>
+                        {isBusy ? 'Closing...' : 'End Auction'}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <TouchableOpacity
+                      style={styles.actionPill}
+                      disabled={isBusy}
+                      onPress={() => handleLaunchAuction(item)}
+                    >
+                      <Ionicons name="hammer-outline" size={14} color={COLORS.yellow} />
+                      <Text style={[styles.actionText, { color: COLORS.yellow }]}>
+                        {isBusy ? 'Starting...' : 'Start Auction'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    style={[styles.actionPill, styles.deletePill]}
+                    onPress={() => handleDeleteProduct(item)}
+                  >
+                    <Ionicons name="trash-outline" size={14} color="#FF7B7B" />
+                    <Text style={[styles.actionText, { color: '#FF7B7B' }]}>Remove</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-            </View>
-          )}
+            );
+          }}
         />
       ) : tab === 'Orders' ? (
         <FlatList

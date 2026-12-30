@@ -15,6 +15,7 @@ import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { apiRequest } from '../../config/api';
 import { useAuth } from '../../context/AuthContext';
 import { COLORS, RADIUS, SPACING } from '../../theme/whatnot';
+import { showNotice } from '../../utils/notify';
 
 interface AccountScreenProps {
   onOpenSellModal?: () => void;
@@ -48,8 +49,8 @@ export function AccountScreen({ onOpenSellModal }: AccountScreenProps) {
   const buyerMenu = [
     { icon: 'shield-checkmark-outline' as const, label: 'Account Health', detail: 'Good Standing' },
     { icon: 'card-outline' as const, label: 'Payments & Shipping', detail: 'Pre-authorized for Swipe-to-Bid' },
-    { icon: 'location-outline' as const, label: 'Addresses', detail: 'Manage delivery addresses' },
-    { icon: 'checkmark-seal-outline' as const, label: 'Verified Buyer', detail: 'Identity & Phone verified' },
+    { icon: 'storefront-outline' as const, label: 'Become a Seller', detail: 'Requires Admin approval', nav: 'SellerOnboarding' },
+    { icon: 'key-outline' as const, label: 'Request Admin Approval', detail: 'Submit Admin access request to Admins', isAdminRequest: true },
     { icon: 'notifications-outline' as const, label: 'Notifications', detail: 'Outbid & Go-Live alerts' },
     { icon: 'person-add-outline' as const, label: 'Account Controls', detail: 'Server API & Sign Out', isControls: true },
   ];
@@ -58,8 +59,8 @@ export function AccountScreen({ onOpenSellModal }: AccountScreenProps) {
     { icon: 'shield-checkmark-outline' as const, label: 'Account Health', detail: 'Shipping SLA: 1.2 Days' },
     { icon: 'cube-outline' as const, label: 'Product Catalog & Inventory', detail: 'Manage pinned show items', nav: 'SellerHub' },
     { icon: 'receipt-outline' as const, label: 'Shipping Labels & Orders', detail: 'Fulfill auction winners', nav: 'SellerHub' },
+    { icon: 'key-outline' as const, label: 'Request Admin Approval', detail: 'Submit Admin access request to Admins', isAdminRequest: true },
     { icon: 'wallet-outline' as const, label: 'Payouts & KYC Settings', detail: 'Bank / Instant Payout active' },
-    { icon: 'notifications-outline' as const, label: 'Notifications', detail: 'Bid & Order alerts' },
     { icon: 'person-add-outline' as const, label: 'Account Controls', detail: 'Server API & Sign Out', isControls: true },
   ];
 
@@ -251,10 +252,27 @@ export function AccountScreen({ onOpenSellModal }: AccountScreenProps) {
             <TouchableOpacity
               key={item.label}
               style={styles.menuRow}
-              onPress={() => {
+              onPress={async () => {
                 if (item.isControls) {
                   setServerUrlInput(apiUrl);
                   setServerModalOpen(true);
+                } else if (item.isAdminRequest && token) {
+                  try {
+                    await apiRequest(apiUrl, '/api/approvals/request', {
+                      method: 'POST',
+                      token,
+                      body: {
+                        requested_role: 'admin',
+                        notes: `${user?.name || 'User'} (${role}) requested Admin approval`,
+                      },
+                    });
+                    showNotice(
+                      'Admin Request Submitted',
+                      'Your Admin access request was sent. Only existing Admins can approve it.'
+                    );
+                  } catch (err: any) {
+                    showNotice('Request Failed', err?.message || 'Try again later');
+                  }
                 } else if (item.nav) {
                   navigation.navigate(item.nav);
                 } else {

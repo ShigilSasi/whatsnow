@@ -196,7 +196,7 @@ def decode_user_from_token(token: str) -> dict | None:
     try:
         cursor.execute(
             """
-            SELECT id, name, email, role
+            SELECT id, name, email, role, approval_status, requested_role
             FROM users
             WHERE id = %s
             """,
@@ -238,6 +238,12 @@ def get_current_seller(
             detail="Only sellers can access this feature"
         )
 
+    if current_user.get("approval_status", "Approved") != "Approved":
+        raise HTTPException(
+            status_code=403,
+            detail="Seller account is awaiting admin approval"
+        )
+
     return current_user
 
 
@@ -255,6 +261,12 @@ def get_current_buyer(
             detail="Only buyers can access this feature"
         )
 
+    if current_user.get("approval_status", "Approved") != "Approved":
+        raise HTTPException(
+            status_code=403,
+            detail="Buyer account is awaiting admin approval"
+        )
+
     return current_user
 
 
@@ -270,6 +282,12 @@ def get_current_admin(
         raise HTTPException(
             status_code=403,
             detail="Only admins can access this feature"
+        )
+
+    if current_user.get("approval_status", "Approved") != "Approved":
+        raise HTTPException(
+            status_code=403,
+            detail="Admin account is awaiting approval by an existing admin"
         )
 
     return current_user
@@ -296,6 +314,16 @@ class UserRegister(BaseModel):
 class UserLogin(BaseModel):
     email: EmailStr
     password: str
+
+
+class RoleApprovalRequestCreate(BaseModel):
+    requested_role: str
+    notes: str = ""
+
+
+class AdminUserManageRequest(BaseModel):
+    role: str
+    approval_status: str
 
 
 # =================================
@@ -504,26 +532,64 @@ def register_user(user: UserRegister):
             )
 
         hashed_password = password_hash.hash(user.password)
+        requested_role = user.role.lower()
+
+        cursor.execute(
+            """
+            SELECT COUNT(*) AS cnt
+            FROM users
+            WHERE role = 'admin' AND approval_status = 'Approved'
+            """
+        )
+        approved_admin_count = int(cursor.fetchone()["cnt"] or 0)
+
+        # Bootstrap first admin automatically; all other Buyer/Seller/Admin signups require Admin approval
+        initial_approval = (
+            "Approved" if (requested_role == "admin" and approved_admin_count == 0) else "Pending"
+        )
 
         cursor.execute(
             """
             INSERT INTO users
-            (name, email, password_hash, role)
-            VALUES (%s, %s, %s, %s)
+            (name, email, password_hash, role, approval_status, requested_role)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            RETURNING id
             """,
             (
                 user.name.strip(),
                 user.email.lower(),
                 hashed_password,
-                user.role.lower()
+                requested_role,
+                initial_approval,
+                requested_role,
+            )
+        )
+        new_user_id = cursor.fetchone()["id"]
+
+        cursor.execute(
+            """
+            INSERT INTO approval_requests
+            (user_id, requested_role, request_type, notes, status)
+            VALUES (%s, %s, 'account_signup', %s, %s)
+            """,
+            (
+                new_user_id,
+                requested_role,
+                f"New {requested_role} registration",
+                initial_approval,
             )
         )
 
         conn.commit()
 
         return {
-            "message": "Registration successful",
-            "role": user.role.lower()
+            "message": (
+                "Registration successful"
+                if initial_approval == "Approved"
+                else f"Registration submitted for Admin approval ({requested_role})"
+            ),
+            "role": requested_role,
+            "approval_status": initial_approval,
         }
 
     finally:
@@ -567,7 +633,9 @@ def login_user(user: UserLogin):
             "id": existing_user["id"],
             "name": existing_user["name"],
             "email": existing_user["email"],
-            "role": existing_user["role"]
+            "role": existing_user["role"],
+            "approval_status": existing_user.get("approval_status", "Approved"),
+            "requested_role": existing_user.get("requested_role") or existing_user["role"],
         }
 
         access_token = create_access_token(user_data)
@@ -3605,10 +3673,119 @@ def apply_to_become_seller(
             )
 
         application = dict(cursor.fetchone())
+
+        # Mirror into unified approval_requests queue for Admin Approvals tab
+        cursor.execute(
+            """
+            SELECT id
+            FROM approval_requests
+            WHERE user_id = %s AND requested_role = 'seller' AND status = 'Pending'
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (current_user["id"],)
+        )
+        pending_req = cursor.fetchone()
+        if pending_req:
+            cursor.execute(
+                """
+                UPDATE approval_requests
+                SET categories = %s, updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s
+                """,
+                (categories_str, pending_req["id"])
+            )
+        else:
+            cursor.execute(
+                """
+                INSERT INTO approval_requests
+                (user_id, requested_role, request_type, categories, notes, status)
+                VALUES (%s, 'seller', 'role_upgrade', %s, 'Seller onboarding application', 'Pending')
+                """,
+                (current_user["id"], categories_str)
+            )
+
         conn.commit()
         return {
             "message": "Seller application submitted for admin review",
             "application": to_json_safe(application),
+        }
+    finally:
+        conn.close()
+
+
+@app.post("/api/approvals/request")
+def submit_role_approval_request(
+    payload: RoleApprovalRequestCreate,
+    current_user: dict = Depends(get_current_user)
+):
+
+    requested_role = payload.requested_role.strip().lower()
+    if requested_role not in ["buyer", "seller", "admin"]:
+        raise HTTPException(status_code=400, detail="Requested role must be buyer, seller, or admin")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            """
+            SELECT id
+            FROM approval_requests
+            WHERE user_id = %s AND status = 'Pending'
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (current_user["id"],)
+        )
+        existing_req = cursor.fetchone()
+        notes = (payload.notes or f"Requesting {requested_role} approval").strip()
+
+        if existing_req:
+            cursor.execute(
+                """
+                UPDATE approval_requests
+                SET requested_role = %s,
+                    notes = %s,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s
+                RETURNING *
+                """,
+                (requested_role, notes, existing_req["id"])
+            )
+        else:
+            req_type = (
+                "account_signup"
+                if current_user.get("approval_status") != "Approved"
+                else "role_upgrade"
+            )
+            cursor.execute(
+                """
+                INSERT INTO approval_requests
+                (user_id, requested_role, request_type, notes, status)
+                VALUES (%s, %s, %s, %s, 'Pending')
+                RETURNING *
+                """,
+                (current_user["id"], requested_role, req_type, notes)
+            )
+        req_row = dict(cursor.fetchone())
+
+        if current_user.get("approval_status") != "Approved":
+            cursor.execute(
+                """
+                UPDATE users
+                SET requested_role = %s,
+                    approval_status = 'Pending',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s
+                """,
+                (requested_role, current_user["id"])
+            )
+
+        conn.commit()
+        return {
+            "message": f"Approval request submitted for {requested_role} role (Admins only can approve)",
+            "request": to_json_safe(req_row),
         }
     finally:
         conn.close()
@@ -3695,14 +3872,18 @@ def get_admin_dashboard(
         cursor.execute(
             """
             SELECT
-                COUNT(*) FILTER (WHERE role = 'buyer') AS total_buyers,
-                COUNT(*) FILTER (WHERE role = 'seller') AS total_sellers,
-                COUNT(*) FILTER (WHERE role = 'admin') AS total_admins,
+                COUNT(*) FILTER (WHERE role = 'buyer' AND approval_status = 'Approved') AS total_buyers,
+                COUNT(*) FILTER (WHERE role = 'seller' AND approval_status = 'Approved') AS total_sellers,
+                COUNT(*) FILTER (WHERE role = 'admin' AND approval_status = 'Approved') AS total_admins,
+                COUNT(*) FILTER (WHERE approval_status = 'Pending') AS pending_users_count,
                 COUNT(*) AS total_users
             FROM users
             """
         )
         user_stats = dict(cursor.fetchone())
+
+        cursor.execute("SELECT COUNT(*) AS total_products_count FROM products")
+        product_stats = dict(cursor.fetchone())
 
         cursor.execute(
             """
@@ -3749,6 +3930,112 @@ def get_admin_dashboard(
             """
         )
         auction_status_breakdown = [dict(r) for r in cursor.fetchall()]
+
+        cursor.execute(
+            """
+            SELECT
+                payment_method,
+                COUNT(*) AS count,
+                COALESCE(SUM(gross_amount), 0) AS volume
+            FROM transactions
+            WHERE txn_type != 'seller_withdrawal'
+            GROUP BY payment_method
+            ORDER BY volume DESC
+            """
+        )
+        payment_method_breakdown = [dict(r) for r in cursor.fetchall()]
+
+        cursor.execute(
+            """
+            SELECT
+                status,
+                COUNT(*) AS count,
+                COALESCE(SUM(total_amount), 0) AS total
+            FROM orders
+            GROUP BY status
+            ORDER BY count DESC
+            """
+        )
+        order_status_breakdown = [dict(r) for r in cursor.fetchall()]
+
+        cursor.execute(
+            """
+            SELECT
+                u.id,
+                u.name,
+                COUNT(DISTINCT t.order_id) AS orders_count,
+                COALESCE(SUM(t.gross_amount), 0) AS revenue
+            FROM transactions t
+            JOIN users u ON t.seller_id = u.id
+            WHERE t.txn_type != 'seller_withdrawal'
+            GROUP BY u.id, u.name
+            ORDER BY revenue DESC
+            LIMIT 5
+            """
+        )
+        top_sellers = [dict(r) for r in cursor.fetchall()]
+
+        cursor.execute(
+            """
+            SELECT
+                COUNT(*) FILTER (WHERE status = 'Pending') AS pending_approvals_count,
+                COUNT(*) FILTER (WHERE status = 'Pending' AND requested_role = 'buyer') AS pending_buyers_count,
+                COUNT(*) FILTER (WHERE status = 'Pending' AND requested_role = 'seller') AS pending_sellers_count,
+                COUNT(*) FILTER (WHERE status = 'Pending' AND requested_role = 'admin') AS pending_admins_count
+            FROM approval_requests
+            """
+        )
+        approval_counts = dict(cursor.fetchone())
+
+        cursor.execute(
+            """
+            SELECT
+                ar.id,
+                ar.user_id,
+                ar.requested_role,
+                ar.request_type,
+                ar.categories,
+                ar.notes,
+                ar.status,
+                ar.created_at,
+                u.name AS applicant_name,
+                u.email AS applicant_email,
+                u.role AS current_role,
+                u.approval_status AS user_approval_status,
+                rev.name AS reviewed_by_name
+            FROM approval_requests ar
+            JOIN users u ON ar.user_id = u.id
+            LEFT JOIN users rev ON ar.reviewed_by = rev.id
+            ORDER BY
+                CASE ar.status WHEN 'Pending' THEN 0 ELSE 1 END,
+                ar.id DESC
+            LIMIT 50
+            """
+        )
+        approval_requests = [dict(r) for r in cursor.fetchall()]
+
+        cursor.execute(
+            """
+            SELECT
+                id,
+                name,
+                email,
+                role,
+                approval_status,
+                requested_role,
+                created_at
+            FROM users
+            ORDER BY
+                CASE approval_status
+                    WHEN 'Pending' THEN 0
+                    WHEN 'Rejected' THEN 1
+                    ELSE 2
+                END,
+                id DESC
+            LIMIT 50
+            """
+        )
+        users_directory = [dict(r) for r in cursor.fetchall()]
 
         cursor.execute(
             """
@@ -3841,21 +4128,32 @@ def get_admin_dashboard(
         recent_transactions = [dict(r) for r in cursor.fetchall()]
 
         total_gmv = float(order_stats["total_gmv"] or 0)
+        orders_cnt = int(order_stats["orders_count"] or 0)
         kpis = {
             "total_gmv": total_gmv,
+            "avg_order_value": round(total_gmv / orders_cnt, 2) if orders_cnt > 0 else 0.0,
             "platform_commission_estimate": round(total_gmv * 0.05, 2),
             "paid_gmv": float(txn_stats["paid_gmv"] or 0),
             "pending_cod_gmv": float(txn_stats["pending_cod_gmv"] or 0),
             "platform_commission_collected": float(txn_stats["platform_commission_collected"] or 0),
             "transactions_count": int(txn_stats["transactions_count"] or 0),
-            "orders_count": int(order_stats["orders_count"] or 0),
+            "orders_count": orders_cnt,
+            "total_products_count": int(product_stats["total_products_count"] or 0),
             "active_streams_count": int(stream_stats["active_streams_count"] or 0),
             "live_viewers_count": int(stream_stats["live_viewers_count"] or 0),
             "scheduled_streams_count": int(stream_stats["scheduled_streams_count"] or 0),
             "active_auctions_count": int(auction_stats["active_auctions_count"] or 0),
+            "ended_auctions_count": int(auction_stats["ended_auctions_count"] or 0),
+            "total_auctions_count": int(auction_stats["total_auctions_count"] or 0),
             "total_bids_count": int(bid_stats["total_bids_count"] or 0),
             "total_buyers": int(user_stats["total_buyers"] or 0),
             "total_sellers": int(user_stats["total_sellers"] or 0),
+            "total_admins": int(user_stats["total_admins"] or 0),
+            "pending_users_count": int(user_stats["pending_users_count"] or 0),
+            "pending_approvals_count": int(approval_counts["pending_approvals_count"] or 0),
+            "pending_buyers_count": int(approval_counts["pending_buyers_count"] or 0),
+            "pending_sellers_count": int(approval_counts["pending_sellers_count"] or 0),
+            "pending_admins_count": int(approval_counts["pending_admins_count"] or 0),
             "total_users": int(user_stats["total_users"] or 0),
         }
 
@@ -3867,15 +4165,22 @@ def get_admin_dashboard(
                     "revenue_by_category": revenue_by_category,
                     "daily_gmv": daily_gmv,
                     "auction_status_breakdown": auction_status_breakdown,
+                    "payment_method_breakdown": payment_method_breakdown,
+                    "order_status_breakdown": order_status_breakdown,
+                    "top_sellers": top_sellers,
                     "user_breakdown": [
                         {"role": "Buyers", "count": kpis["total_buyers"]},
                         {"role": "Sellers", "count": kpis["total_sellers"]},
+                        {"role": "Admins", "count": kpis["total_admins"]},
+                        {"role": "Pending", "count": kpis["pending_users_count"]},
                     ],
                 },
                 "live_streams": live_streams,
                 "recent_orders": recent_orders,
                 "recent_transactions": recent_transactions,
                 "seller_applications": seller_applications,
+                "approval_requests": approval_requests,
+                "users_directory": users_directory,
             }
         )
     finally:
@@ -3914,8 +4219,26 @@ def approve_seller_application(
         updated_app = dict(cursor.fetchone())
 
         cursor.execute(
-            "UPDATE users SET role = 'seller' WHERE id = %s",
-            (app_row["user_id"],)
+            """
+            UPDATE users
+            SET role = 'seller',
+                approval_status = 'Approved',
+                requested_role = 'seller',
+                approved_by = %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s
+            """,
+            (current_admin["id"], app_row["user_id"])
+        )
+        cursor.execute(
+            """
+            UPDATE approval_requests
+            SET status = 'Approved',
+                reviewed_by = %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = %s AND requested_role = 'seller' AND status = 'Pending'
+            """,
+            (current_admin["id"], app_row["user_id"])
         )
         conn.commit()
         return {
@@ -3953,10 +4276,225 @@ def reject_seller_application(
         updated_app = cursor.fetchone()
         if updated_app is None:
             raise HTTPException(status_code=404, detail="Seller application not found")
+        cursor.execute(
+            """
+            UPDATE approval_requests
+            SET status = 'Rejected',
+                reviewed_by = %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = %s AND requested_role = 'seller' AND status = 'Pending'
+            """,
+            (current_admin["id"], updated_app["user_id"])
+        )
         conn.commit()
         return {
             "message": "Seller application rejected",
             "application": to_json_safe(dict(updated_app)),
+        }
+    finally:
+        conn.close()
+
+
+@app.post("/api/admin/approvals/{request_id}/approve")
+def approve_role_request(
+    request_id: int,
+    current_admin: dict = Depends(get_current_admin)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            "SELECT * FROM approval_requests WHERE id = %s FOR UPDATE",
+            (request_id,)
+        )
+        req_row = cursor.fetchone()
+        if req_row is None:
+            raise HTTPException(status_code=404, detail="Approval request not found")
+
+        cursor.execute(
+            """
+            UPDATE approval_requests
+            SET status = 'Approved',
+                reviewed_by = %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s
+            RETURNING *
+            """,
+            (current_admin["id"], request_id)
+        )
+        updated_req = dict(cursor.fetchone())
+
+        cursor.execute(
+            """
+            UPDATE users
+            SET role = %s,
+                approval_status = 'Approved',
+                requested_role = %s,
+                approved_by = %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s
+            """,
+            (
+                req_row["requested_role"],
+                req_row["requested_role"],
+                current_admin["id"],
+                req_row["user_id"],
+            )
+        )
+
+        if req_row["requested_role"] == "seller":
+            cursor.execute(
+                """
+                UPDATE seller_applications
+                SET status = 'Approved',
+                    reviewed_by = %s,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE user_id = %s AND status = 'Pending'
+                """,
+                (current_admin["id"], req_row["user_id"])
+            )
+
+        conn.commit()
+        return {
+            "message": f"{req_row['requested_role'].capitalize()} request approved by Admin",
+            "request": to_json_safe(updated_req),
+        }
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+@app.post("/api/admin/approvals/{request_id}/reject")
+def reject_role_request(
+    request_id: int,
+    current_admin: dict = Depends(get_current_admin)
+):
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            "SELECT * FROM approval_requests WHERE id = %s FOR UPDATE",
+            (request_id,)
+        )
+        req_row = cursor.fetchone()
+        if req_row is None:
+            raise HTTPException(status_code=404, detail="Approval request not found")
+
+        cursor.execute(
+            """
+            UPDATE approval_requests
+            SET status = 'Rejected',
+                reviewed_by = %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s
+            RETURNING *
+            """,
+            (current_admin["id"], request_id)
+        )
+        updated_req = dict(cursor.fetchone())
+
+        cursor.execute(
+            "SELECT approval_status FROM users WHERE id = %s",
+            (req_row["user_id"],)
+        )
+        target_user = cursor.fetchone()
+        if target_user and (
+            req_row["request_type"] == "account_signup"
+            or target_user["approval_status"] == "Pending"
+        ):
+            cursor.execute(
+                """
+                UPDATE users
+                SET approval_status = 'Rejected',
+                    approved_by = %s,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s
+                """,
+                (current_admin["id"], req_row["user_id"])
+            )
+
+        if req_row["requested_role"] == "seller":
+            cursor.execute(
+                """
+                UPDATE seller_applications
+                SET status = 'Rejected',
+                    reviewed_by = %s,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE user_id = %s AND status = 'Pending'
+                """,
+                (current_admin["id"], req_row["user_id"])
+            )
+
+        conn.commit()
+        return {
+            "message": f"{req_row['requested_role'].capitalize()} request rejected",
+            "request": to_json_safe(updated_req),
+        }
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+@app.post("/api/admin/users/{user_id}/manage")
+def admin_manage_user(
+    user_id: int,
+    payload: AdminUserManageRequest,
+    current_admin: dict = Depends(get_current_admin)
+):
+
+    role_clean = payload.role.strip().lower()
+    status_clean = payload.approval_status.strip().capitalize()
+    if role_clean not in ["buyer", "seller", "admin"]:
+        raise HTTPException(status_code=400, detail="Role must be buyer, seller, or admin")
+    if status_clean not in ["Approved", "Pending", "Rejected"]:
+        raise HTTPException(status_code=400, detail="Status must be Approved, Pending, or Rejected")
+    if user_id == current_admin["id"] and (role_clean != "admin" or status_clean != "Approved"):
+        raise HTTPException(status_code=400, detail="Admins cannot demote or suspend themselves")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        cursor.execute(
+            """
+            UPDATE users
+            SET role = %s,
+                approval_status = %s,
+                requested_role = %s,
+                approved_by = %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = %s
+            RETURNING id, name, email, role, approval_status, requested_role
+            """,
+            (role_clean, status_clean, role_clean, current_admin["id"], user_id)
+        )
+        updated_user = cursor.fetchone()
+        if updated_user is None:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        cursor.execute(
+            """
+            UPDATE approval_requests
+            SET status = %s,
+                reviewed_by = %s,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = %s AND status = 'Pending'
+            """,
+            (status_clean, current_admin["id"], user_id)
+        )
+
+        conn.commit()
+        return {
+            "message": f"User updated to {role_clean.upper()} ({status_clean})",
+            "user": to_json_safe(dict(updated_user)),
         }
     finally:
         conn.close()

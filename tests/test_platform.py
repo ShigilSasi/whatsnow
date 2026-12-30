@@ -23,6 +23,34 @@ class WhatsNowPlatformTestCase(unittest.TestCase):
         cls.created_stream_ids = []
         cls.created_order_ids = []
 
+        # Create an approved bootstrap admin for test setup & clean it up in tearDownClass
+        from backend.main import password_hash
+        admin_email = f"superadmin_{cls.suffix}@example.com"
+        admin_pw = "TestPassword123!"
+        conn = get_connection()
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                """
+                INSERT INTO users (name, email, password_hash, role, approval_status, requested_role)
+                VALUES (%s, %s, %s, 'admin', 'Approved', 'admin')
+                RETURNING id
+                """,
+                ("Test Super Admin", admin_email, password_hash.hash(admin_pw)),
+            )
+            cls.super_admin_id = cur.fetchone()["id"]
+            cls.created_user_ids.append(cls.super_admin_id)
+            conn.commit()
+        finally:
+            conn.close()
+
+        login = cls.client.post(
+            "/api/auth/login",
+            json={"email": admin_email, "password": admin_pw},
+        )
+        assert login.status_code == 200, login.text
+        cls.super_admin_token = login.json()["access_token"]
+
     @classmethod
     def tearDownClass(cls):
         cls._client_cm.__exit__(None, None, None)
@@ -78,7 +106,9 @@ class WhatsNowPlatformTestCase(unittest.TestCase):
         finally:
             conn.close()
 
-    def register_and_login(self, name: str, role: str) -> tuple[dict, str]:
+    def register_and_login(
+        self, name: str, role: str, auto_approve: bool = True
+    ) -> tuple[dict, str]:
         email = f"{role}_{self.suffix}_{uuid.uuid4().hex[:6]}@example.com"
         password = "TestPassword123!"
         reg = self.client.post(
@@ -94,6 +124,16 @@ class WhatsNowPlatformTestCase(unittest.TestCase):
         self.assertEqual(login.status_code, 200, login.text)
         data = login.json()
         self.created_user_ids.append(data["user"]["id"])
+
+        if auto_approve and data["user"].get("approval_status") != "Approved":
+            approve = self.client.post(
+                f"/api/admin/users/{data['user']['id']}/manage",
+                headers={"Authorization": f"Bearer {self.super_admin_token}"},
+                json={"role": role, "approval_status": "Approved"},
+            )
+            self.assertEqual(approve.status_code, 200, approve.text)
+            data["user"] = approve.json()["user"]
+
         return data["user"], data["access_token"]
 
     def test_01_health_and_frontend_pages(self):
@@ -464,9 +504,40 @@ class WhatsNowPlatformTestCase(unittest.TestCase):
     def test_03_admin_kpi_dashboard_role_restrictions_and_seller_application(self):
         admin_user, admin_token = self.register_and_login("Platform Admin", "admin")
         buyer_user, buyer_token = self.register_and_login("Applicant Buyer", "buyer")
+        pending_buyer, pending_buyer_token = self.register_and_login(
+            "Pending Buyer", "buyer", auto_approve=False
+        )
+        pending_admin, pending_admin_token = self.register_and_login(
+            "Pending Admin", "admin", auto_approve=False
+        )
 
         admin_headers = {"Authorization": f"Bearer {admin_token}"}
         buyer_headers = {"Authorization": f"Bearer {buyer_token}"}
+        pending_buyer_headers = {"Authorization": f"Bearer {pending_buyer_token}"}
+        pending_admin_headers = {"Authorization": f"Bearer {pending_admin_token}"}
+
+        # New Buyer and new Admin signups start Pending until approved by an Admin
+        self.assertEqual(pending_buyer["approval_status"], "Pending")
+        self.assertEqual(pending_admin["approval_status"], "Pending")
+
+        # Pending Buyer cannot place orders & Pending Admin cannot access Admin dashboard
+        pending_order = self.client.post(
+            "/api/orders",
+            headers=pending_buyer_headers,
+            json={
+                "phone": "9999999999",
+                "address": "1 Pending St",
+                "city": "NY",
+                "pincode": "10001",
+                "items": [{"product_id": 1, "quantity": 1}],
+                "payment_method": "UPI",
+            },
+        )
+        self.assertEqual(pending_order.status_code, 403)
+        self.assertEqual(
+            self.client.get("/api/admin/dashboard", headers=pending_admin_headers).status_code,
+            403,
+        )
 
         # Buyer and Admin cannot create live streams (only seller can)
         buyer_stream = self.client.post(
@@ -496,16 +567,63 @@ class WhatsNowPlatformTestCase(unittest.TestCase):
         self.assertEqual(apply_res.status_code, 200, apply_res.text)
         app_id = apply_res.json()["application"]["id"]
 
-        # Admin views KPI dashboard + charts + application
+        # Admin views KPI dashboard + expanded charts + unified approvals
         dash_res = self.client.get("/api/admin/dashboard", headers=admin_headers)
         self.assertEqual(dash_res.status_code, 200, dash_res.text)
         dash = dash_res.json()
         self.assertIn("kpis", dash)
         self.assertIn("charts", dash)
         self.assertIn("total_gmv", dash["kpis"])
+        self.assertIn("pending_approvals_count", dash["kpis"])
         self.assertIn("revenue_by_category", dash["charts"])
+        self.assertIn("payment_method_breakdown", dash["charts"])
+        self.assertIn("order_status_breakdown", dash["charts"])
+        self.assertIn("top_sellers", dash["charts"])
         self.assertTrue(
             any(a["id"] == app_id and a["status"] == "Pending" for a in dash["seller_applications"])
+        )
+
+        pending_buyer_req = next(
+            r for r in dash["approval_requests"]
+            if r["user_id"] == pending_buyer["id"] and r["status"] == "Pending"
+        )
+        pending_admin_req = next(
+            r for r in dash["approval_requests"]
+            if r["user_id"] == pending_admin["id"] and r["status"] == "Pending"
+        )
+
+        # Non-admin (Buyer or Pending Admin) cannot approve requests (Admins only!)
+        self.assertEqual(
+            self.client.post(
+                f"/api/admin/approvals/{pending_buyer_req['id']}/approve",
+                headers=buyer_headers,
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/admin/approvals/{pending_admin_req['id']}/approve",
+                headers=pending_admin_headers,
+            ).status_code,
+            403,
+        )
+
+        # Approved Admin approves Pending Buyer and Pending Admin
+        approve_buyer = self.client.post(
+            f"/api/admin/approvals/{pending_buyer_req['id']}/approve",
+            headers=admin_headers,
+        )
+        self.assertEqual(approve_buyer.status_code, 200, approve_buyer.text)
+        approve_admin = self.client.post(
+            f"/api/admin/approvals/{pending_admin_req['id']}/approve",
+            headers=admin_headers,
+        )
+        self.assertEqual(approve_admin.status_code, 200, approve_admin.text)
+
+        # Newly approved Admin can now access Admin dashboard
+        self.assertEqual(
+            self.client.get("/api/admin/dashboard", headers=pending_admin_headers).status_code,
+            200,
         )
 
         # Admin approves buyer's seller application

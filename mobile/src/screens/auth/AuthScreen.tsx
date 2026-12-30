@@ -68,7 +68,13 @@ export function AuthScreen() {
       if (mode === 'login') {
         await login(email, password);
       } else {
-        await register(name, email, password, role);
+        const loggedUser = await register(name, email, password, role);
+        if (loggedUser.approval_status && loggedUser.approval_status !== 'Approved') {
+          showNotice(
+            'Approval Required',
+            `Your ${role.toUpperCase()} account was created and sent to the Admin Approvals queue.`
+          );
+        }
       }
       setModalVisible(false);
     } catch (err: any) {
@@ -200,9 +206,9 @@ export function AuthScreen() {
                   <View style={styles.roleRow}>
                     {(
                       [
-                        { id: 'buyer', label: 'Buyer', sub: 'Buy & Bid' },
-                        { id: 'seller', label: 'Seller', sub: 'Go Live' },
-                        { id: 'admin', label: 'Admin', sub: 'KPIs' },
+                        { id: 'buyer', label: 'Buyer', sub: 'Admin Approved' },
+                        { id: 'seller', label: 'Seller', sub: 'Admin Approved' },
+                        { id: 'admin', label: 'Admin', sub: 'Admin Only' },
                       ] as const
                     ).map((item) => {
                       const active = role === item.id;

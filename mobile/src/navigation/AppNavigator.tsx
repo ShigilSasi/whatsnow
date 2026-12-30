@@ -18,6 +18,7 @@ import { SellerHubScreen } from '../screens/seller/SellerHubScreen';
 import { SellerOnboardingScreen } from '../screens/seller/SellerOnboardingScreen';
 import { SellerStudioScreen } from '../screens/seller/SellerStudioScreen';
 import { AccountScreen } from '../screens/shared/AccountScreen';
+import { PendingApprovalScreen } from '../screens/shared/PendingApprovalScreen';
 import { COLORS } from '../theme/whatnot';
 
 const Stack = createNativeStackNavigator();
@@ -234,6 +235,10 @@ export function AppNavigator() {
       {!user ? (
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           <Stack.Screen name="Auth" component={AuthScreen} />
+        </Stack.Navigator>
+      ) : user.approval_status && user.approval_status !== 'Approved' ? (
+        <Stack.Navigator screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="PendingApproval" component={PendingApprovalScreen} />
         </Stack.Navigator>
       ) : (
         <Stack.Navigator screenOptions={{ headerShown: false }}>

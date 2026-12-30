@@ -118,6 +118,15 @@ def initialize_database():
                     CHECK (role = ANY (ARRAY['buyer'::text, 'seller'::text, 'admin'::text]))
                 """)
 
+            # Admin approval tracking columns on users
+            cursor.execute("""
+                ALTER TABLE public.users
+                ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'Approved',
+                ADD COLUMN IF NOT EXISTS requested_role TEXT,
+                ADD COLUMN IF NOT EXISTS approved_by BIGINT REFERENCES public.users(id) ON DELETE SET NULL,
+                ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+            """)
+
             # Auction indexes
 
             cursor.execute("""
@@ -238,6 +247,27 @@ def initialize_database():
                     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
                 )
+            """)
+
+            # Unified admin-only approval requests for Buyer, Seller, and Admin accounts/upgrades
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS public.approval_requests (
+                    id BIGSERIAL PRIMARY KEY,
+                    user_id BIGINT NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+                    requested_role TEXT NOT NULL CHECK (requested_role IN ('buyer', 'seller', 'admin')),
+                    request_type TEXT NOT NULL DEFAULT 'account_signup',
+                    categories TEXT NOT NULL DEFAULT '',
+                    notes TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'Pending' CHECK (status IN ('Pending', 'Approved', 'Rejected')),
+                    reviewed_by BIGINT REFERENCES public.users(id) ON DELETE SET NULL,
+                    created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            cursor.execute("""
+                CREATE INDEX IF NOT EXISTS idx_approval_requests_status
+                ON public.approval_requests(status)
             """)
 
             # Saved streams for Buyer Activity -> Saved tab
